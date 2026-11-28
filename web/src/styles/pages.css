@@ -367,3 +367,22 @@ label.chk__row:hover { background: var(--surface-2); }
 @keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
 .rank { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-family: var(--font-mono); font-weight: 700; font-size: var(--fs-sm); background: var(--surface-2); color: var(--text-muted); }
 .rank--1 { background: #f5c542; color: #3a2a00; } .rank--2 { background: #c9d1dc; color: #1a2330; } .rank--3 { background: #d9955a; color: #2c1600; }
+
+/* ===== hall of fame: clickable cards + detail ===== */
+.hof { position: relative; cursor: pointer; }
+.hof__go { align-self: center; color: var(--text-faint); transition: transform var(--dur) var(--ease), color var(--dur); }
+.hof:hover .hof__go { color: var(--accent); transform: translateX(4px); }
+.hof:hover h3 { color: var(--accent); }
+.hof__rank--lg { width: 96px; height: 96px; font-size: var(--fs-xl); }
+.hof-sum { display: flex; flex-direction: column; align-items: center; gap: var(--s-4); text-align: center; }
+
+/* ===== study members ===== */
+.smem { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-3); }
+.smem__row { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); }
+.smem__n { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smem-join { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-2) 0; font-size: var(--fs-sm); }
+.smem-sec { border-top: 1px solid var(--border); padding-top: var(--s-4); display: flex; flex-direction: column; gap: var(--s-2); }
+.smem-sec h4 { font-size: var(--fs-sm); color: var(--text-muted); }
+
+/* ===== footer external links ===== */
+.footer__ext { display: inline-flex; align-items: center; gap: 8px; }

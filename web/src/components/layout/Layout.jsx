@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { NAV_GROUPS, NAV_ITEMS, canAccess } from '../../config/nav.js'
+import { SOCIAL } from '../../config/site.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { api } from '../../lib/api.js'
 import { Button, Icon } from '../ui/index.jsx'
@@ -64,13 +65,15 @@ export function GlobalNav() {
   const loc = useLocation()
   const nav = useNavigate()
   useEffect(() => setOpen(false), [loc.pathname])
-  const cta = NAV_ITEMS.find((i) => i.cta)
+  // 로그인하면 '입부 신청' 버튼/메뉴는 나타나지 않는다 (guestOnly)
+  const cta = user ? null : NAV_ITEMS.find((i) => i.cta)
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !(i.guestOnly && user)) }))
   return (
     <>
       <header className="nav">
         <div className="container nav__in">
           <Logo />
-          <nav className="nav__links" aria-label="주 메뉴">{NAV_GROUPS.map((g) => <NavGroup key={g.key} g={g} role={role} pathname={loc.pathname} />)}</nav>
+          <nav className="nav__links" aria-label="주 메뉴">{groups.map((g) => <NavGroup key={g.key} g={g} role={role} pathname={loc.pathname} />)}</nav>
           <div className="nav__right">
             <button className="icon-btn" onClick={toggle} aria-label="테마 전환">{<Icon name={theme === 'dark' ? 'sun' : 'moon'} />}</button>
             {cta && <Button variant="primary" size="sm" to={cta.path} className="hide-m">{cta.label}</Button>}
@@ -87,7 +90,7 @@ export function GlobalNav() {
       </header>
       {open && (
         <div className="drawer">
-          {NAV_GROUPS.map((g) => (
+          {groups.map((g) => (
             <section key={g.key}>
               <h4 className="drawer__h">{g.label}</h4>
               {g.items.map((i) => <NavLink key={i.key} to={i.path} className={({ isActive }) => (isActive ? 'is-active' : '')}>{i.label}{!canAccess(i.access, role) && <Icon name="lock" size={16} />}</NavLink>)}
@@ -141,16 +144,25 @@ export function NewsBar() {
 }
 
 export function Footer() {
+  const { user } = useAuth()
   const col = (title, keys) => (
-    <div><h4>{title}</h4><ul>{keys.map((k) => { const i = NAV_ITEMS.find((x) => x.key === k); return <li key={k}><Link to={i.path}>{i.label}</Link></li> })}</ul></div>
+    <div><h4>{title}</h4><ul>{keys.map((k) => { const i = NAV_ITEMS.find((x) => x.key === k); if (i.guestOnly && user) return null; return <li key={k}><Link to={i.path}>{i.label}</Link></li> })}</ul></div>
   )
+  const ext = (href, icon, label) => <li key={label}><a className="footer__ext" href={href} target="_blank" rel="noopener noreferrer"><Icon name={icon} size={15} />{label}</a></li>
   return (
     <footer className="footer">
       <div className="container footer__in">
         <div><Logo /><p className="muted" style={{ marginTop: 'var(--s-3)', fontSize: 'var(--fs-sm)', maxWidth: 320 }}>명지대학교 정보보안 동아리. 해킹을 배우고, 지키는 사람들.</p></div>
         {col('동아리', ['about', 'hof', 'recruit'])}
         {col('LMS', ['notice', 'library', 'study', 'project', 'wargame', 'alumni'])}
-        <div><h4>링크</h4><ul><li><Link to="/wiki">위키</Link></li><li><a href="https://github.com/MJSEC-MJU" target="_blank" rel="noopener noreferrer">GitHub</a></li></ul></div>
+        <div><h4>링크</h4>
+          <ul>
+            <li><Link to="/wiki">위키</Link></li>
+            {SOCIAL.github && ext(SOCIAL.github, 'github', 'GitHub')}
+            {SOCIAL.instagram && ext(SOCIAL.instagram, 'instagram', 'Instagram')}
+            {SOCIAL.discord && ext(SOCIAL.discord, 'msg', 'Discord')}
+          </ul>
+        </div>
       </div>
       <div className="container footer__bottom"><span>© {new Date().getFullYear()} MJSEC. All rights reserved.</span><span className="mono">Made by members, for members.</span></div>
     </footer>

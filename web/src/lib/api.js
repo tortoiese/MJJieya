@@ -4,6 +4,7 @@
 
 import { canAccess } from '../config/nav.js'
 import { PROGRESS_STATUS, can, currentWeek } from '../config/project.js'
+import { canStudy } from '../config/study.js'
 import { WG_CATEGORIES, WG_DIFFICULTY, WG_MAX_FILES, WG_MAX_LINKS, WG_POINTS, WG_RATE } from '../config/wargame.js'
 import { ALLOWED as UPLOAD_ALLOWED, MAX as UPLOAD_MAX, safeHttpUrl } from './upload.js'
 
@@ -104,6 +105,10 @@ function load() {
     }
   })
   if (!db.wargame) db.wargame = seedWargame()
+  // 명예의 전당 상세 / 스터디 멤버(멘토·멘티) 마이그레이션
+  db.hof.forEach((h) => { const e = HOF_DETAIL[h.id]; if (h.detail === undefined) Object.assign(h, { date: e?.date || '', organizer: e?.organizer || '', place: e?.place || '', detail: e?.detail || '' }) })
+  if (!db.studyJoins) db.studyJoins = []
+  db.studies.forEach((st) => normStudy(st, db.users))
   if (!db.wikiEdits) db.wikiEdits = { pages: {}, deleted: [] } // 위키 원본은 정적 데이터, 편집분만 여기에 저장
   db.studies.forEach((st) => { st.weeks = (st.weeks || []).map(normWeek) })
   return db
@@ -174,6 +179,14 @@ const seedWargame = () => ({
   ],
   attempts: [],
 })
+
+// ----- 명예의 전당 상세(샘플 데이터). 기존 저장 데이터에는 마이그레이션으로 채운다.
+const HOF_DETAIL = {
+  h1: { date: '2026-10-18', organizer: '교내 CTF 운영위원회', place: '온라인', detail: '## 대회 개요\n\n교내 학생을 대상으로 열린 CTF 대회입니다. 웹, 포너블, 리버싱, 암호 분야에서 24시간 동안 문제를 풀었습니다.\n\n## 우리 팀의 성과\n\n- 웹·포너블 분야에서 고르게 득점\n- 마지막 1시간에 3위에서 2위로 역전\n\n## 후기\n\n팀원이 분야를 나눠 맡는 연습이 큰 도움이 됐습니다. 풀이는 자료실에 업로드할 예정입니다.' },
+  h2: { date: '2026-08-22', organizer: '정보보호 경진대회 조직위원회', place: '오프라인 · 서울', detail: '## 대회 개요\n\n전국 대학생이 참가하는 정보보호 경진대회입니다. 예선 온라인, 본선 오프라인으로 진행됩니다.\n\n## 우리 팀의 성과\n\n- 리버싱 문제를 모두 해결\n- **장려상** 수상\n\n## 후기\n\n본선 현장에서 처음 보는 유형의 문제를 만나 많이 배웠습니다.' },
+  h3: { date: '2025-11-09', organizer: 'KISA', place: '온라인', detail: '## 대회 개요\n\n청소년·대학생을 대상으로 한 CTF 대회입니다.\n\n## 우리 팀의 성과\n\n- 암호 문제에서 **First Blood**\n- 종합 3위\n\n## 후기\n\n선배들이 전수해 준 RSA 공격 정리가 결정적이었습니다.' },
+  h4: { date: '2025-05-24', organizer: '국제 CTF 조직위원회', place: '온라인', detail: '## 대회 개요\n\n세계적인 규모의 CTF 예선에 동아리 이름으로 처음 출전했습니다.\n\n## 우리 팀의 성과\n\n- 예선 참가 및 완주\n\n## 후기\n\n순위보다 경험이 목표였고, 다음 대회를 위한 준비 목록을 만들었습니다.' },
+}
 
 const seedComments = () => [
   { id: 'c1', target: 'notice:p1', userId: 'u2', author: '김명지', role: 'member', body: '모집 기간이 끝나기 전에 지원서 수정도 가능한가요?', createdAt: daysAgo(0.6) },
@@ -247,6 +260,27 @@ function pjModeratesTarget(target, uid) {
   const pid = kind === 'project' ? id : kind === 'progress' ? d.progress.find((x) => x.id === id)?.projectId : null
   const p = pid && d.projects.find((x) => x.id === pid)
   return !!p && can('moderate', pjRoleOf(p, uid))
+}
+
+// ===== study (멘토 / 멘티) ================================================
+const skey = (m) => m.userId || `n:${m.name}`
+const stRoleOf = (s, uid) => (uid ? s.members.find((m) => m.userId === uid)?.role : null) || null
+// 기존 데이터(멤버가 이름 문자열)를 {userId, name, role} 로 정규화
+function normStudy(s, users) {
+  if (s.id === 's2' && s.mentor === '박선배') s.mentor = '정하늘' // 졸업생은 LMS 를 쓸 수 없어 현역 부원으로 조정(데모 시드)
+  const byName = (n) => users.find((u) => u.name === n && u.role !== 'alumni')?.id || null
+  s.members = (s.members || []).map((m) => (typeof m === 'string' ? { userId: byName(m), name: m, role: 'mentee' } : m))
+  if (!s.members.some((m) => m.role === 'mentor')) s.members.unshift({ userId: byName(s.mentor), name: s.mentor, role: 'mentor' })
+}
+function stFind(id) { const s = load().studies.find((x) => x.id === id); if (!s) throw bad('스터디를 찾을 수 없습니다.', 404); return s }
+function stNeed(s, action) { const u = me(); need(canStudy(action, stRoleOf(s, u?.id), u?.role)) }
+function stView(s, d) {
+  const u = me()
+  return {
+    ...s, members: s.members.map((m) => ({ ...m, key: skey(m) })), mentor: s.members.find((m) => m.role === 'mentor')?.name || s.mentor,
+    myRole: stRoleOf(s, u?.id), myJoin: d.studyJoins.find((j) => j.studyId === s.id && j.userId === u?.id && j.status === 'pending') || null,
+    pending: d.studyJoins.filter((j) => j.studyId === s.id && j.type === 'application' && j.status === 'pending').length,
+  }
 }
 
 // ===== wargame helpers ====================================================
@@ -347,8 +381,81 @@ export const api = {
   async libraryView(id) { const r = load().library.find((x) => x.id === id); if (r) { r.views++; save() } },
 
   // study / assignments
-  async studies() { gate('member'); await delay(); return load().studies },
-  async study(id) { gate('member'); await delay(); return load().studies.find((s) => s.id === id) },
+  async studies() { gate('member'); await delay(); const d = load(); return d.studies.map((s) => stView(s, d)) },
+  async study(id) { gate('member'); await delay(); const d = load(); const s = d.studies.find((x) => x.id === id); return s ? stView(s, d) : undefined },
+
+  // ----- 스터디 멤버십: 멘토·운영진 = 멘티 초대 / 신청 수락 / 방출
+  async studyMentorCandidates() { gate('admin'); const d = load(); return d.users.filter((u) => u.role === 'member' || u.role === 'admin').map((u) => ({ id: u.id, name: u.name, gen: u.gen })) },
+  async studyCreate(data) {
+    gate('admin'); await delay(250); const d = load()
+    const title = String(data.title || '').trim(); if (title.length < 2 || title.length > 60) throw bad('스터디 이름은 2~60자입니다.')
+    const gen = Number(data.gen); if (!Number.isInteger(gen) || gen < 1 || gen > 99) throw bad('기수는 1~99 입니다.')
+    const mentor = d.users.find((u) => u.id === data.mentorId && (u.role === 'member' || u.role === 'admin')); if (!mentor) throw bad('멘토를 선택하세요.')
+    const s = { id: uid(), title, field: String(data.field || '').trim().slice(0, 20) || '기타', gen, period: String(data.period || '').slice(0, 40), desc: String(data.desc || '').slice(0, 500), status: 'open', weeks: [], mentor: mentor.name, members: [{ userId: mentor.id, name: mentor.name, role: 'mentor', joinedAt: now() }] }
+    d.studies.unshift(s); save(); return { id: s.id }
+  },
+  async studySetMentor(id, userId) {
+    gate('admin'); const s = stFind(id); const d = load()
+    const u = d.users.find((x) => x.id === userId && (x.role === 'member' || x.role === 'admin')); if (!u) throw bad('멘토로 지정할 수 없는 사용자입니다.')
+    s.members.forEach((m) => { if (m.role === 'mentor') m.role = 'mentee' })
+    const t = s.members.find((m) => m.userId === u.id)
+    if (t) t.role = 'mentor'; else s.members.unshift({ userId: u.id, name: u.name, role: 'mentor', joinedAt: now() })
+    s.mentor = u.name; save()
+  },
+  async studyApply(id, message) {
+    gate('member'); await delay(200); const u = me(); const s = stFind(id); const d = load()
+    if (s.status !== 'open') throw bad('종료된 스터디에는 참여할 수 없습니다.', 409)
+    if (stRoleOf(s, u.id)) throw bad('이미 참여 중인 스터디입니다.', 409)
+    if (d.studyJoins.some((j) => j.studyId === id && j.userId === u.id && j.status === 'pending')) throw bad('이미 신청했거나 초대를 받은 상태입니다.', 409)
+    d.studyJoins.unshift({ id: uid(), studyId: id, userId: u.id, name: u.name, type: 'application', message: String(message || '').trim().slice(0, 300), status: 'pending', createdAt: now() }); save(); return true
+  },
+  async studyJoins(id) { gate('member'); const s = stFind(id); stNeed(s, 'invite'); return load().studyJoins.filter((j) => j.studyId === id).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)) },
+  async studyInvitable(id) {
+    gate('member'); const s = stFind(id); stNeed(s, 'invite'); const d = load()
+    return d.users.filter((u) => u.role === 'member' && !stRoleOf(s, u.id) && !d.studyJoins.some((j) => j.studyId === id && j.userId === u.id && j.status === 'pending')).map((u) => ({ id: u.id, name: u.name, gen: u.gen }))
+  },
+  async studyInvite(id, userId) {
+    gate('member'); await delay(200); const s = stFind(id); stNeed(s, 'invite'); const d = load(); const me_ = me()
+    if (s.status !== 'open') throw bad('종료된 스터디에는 초대할 수 없습니다.', 409)
+    const u = d.users.find((x) => x.id === userId && x.role === 'member'); if (!u) throw bad('초대할 수 없는 사용자입니다.')
+    if (stRoleOf(s, u.id)) throw bad('이미 참여 중인 부원입니다.', 409)
+    if (d.studyJoins.some((j) => j.studyId === id && j.userId === u.id && j.status === 'pending')) throw bad('이미 초대했거나 신청이 와 있는 부원입니다.', 409)
+    d.studyJoins.unshift({ id: uid(), studyId: id, userId: u.id, name: u.name, type: 'invite', invitedBy: me_.name, status: 'pending', createdAt: now() }); save(); return true
+  },
+  async studyCancelInvite(joinId) {
+    gate('member'); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'invite'); if (!j) throw bad('초대를 찾을 수 없습니다.', 404)
+    stNeed(stFind(j.studyId), 'invite'); if (j.status !== 'pending') throw bad('이미 처리된 초대입니다.', 409); j.status = 'cancelled'; save()
+  },
+  async studyDecide(joinId, status) {
+    gate('member'); await delay(200); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'application'); if (!j) throw bad('신청을 찾을 수 없습니다.', 404)
+    const s = stFind(j.studyId); stNeed(s, 'acceptApplicants')
+    if (j.status !== 'pending') throw bad('이미 처리된 신청입니다.', 409)
+    if (status === 'accepted') { if (s.status !== 'open') throw bad('종료된 스터디입니다.', 409); s.members.push({ userId: j.userId, name: j.name, role: 'mentee', joinedAt: now() }) }
+    j.status = status === 'accepted' ? 'accepted' : 'rejected'; save()
+  },
+  async myStudyInvites() {
+    gate('member'); const u = me(); const d = load()
+    return d.studyJoins.filter((j) => j.userId === u.id && j.type === 'invite' && j.status === 'pending').map((j) => ({ ...j, studyTitle: d.studies.find((s) => s.id === j.studyId)?.title || '' }))
+  },
+  async studyRespond(joinId, accept) {
+    gate('member'); await delay(150); const u = me(); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'invite')
+    if (!j || j.userId !== u.id) throw bad('초대를 찾을 수 없습니다.', 404)
+    if (j.status !== 'pending') throw bad('이미 처리된 초대입니다.', 409)
+    const s = stFind(j.studyId)
+    if (accept) { if (s.status !== 'open') throw bad('종료된 스터디입니다.', 409); if (!stRoleOf(s, u.id)) s.members.push({ userId: u.id, name: u.name, role: 'mentee', joinedAt: now() }) }
+    j.status = accept ? 'accepted' : 'declined'; save()
+  },
+  async studyRemoveMember(id, key) {
+    gate('member'); const s = stFind(id); stNeed(s, 'removeMember')
+    const t = s.members.find((m) => skey(m) === key); if (!t) throw bad('멤버를 찾을 수 없습니다.', 404)
+    if (t.role === 'mentor') throw bad('멘토는 방출할 수 없습니다. 멘토 변경은 운영진이 할 수 있어요.')
+    s.members = s.members.filter((m) => m !== t); save()
+  },
+  async studyLeave(id) {
+    gate('member'); const u = me(); const s = stFind(id); const t = s.members.find((m) => m.userId === u.id)
+    if (!t) throw bad('참여 중이 아닙니다.', 409); if (t.role === 'mentor') throw bad('멘토는 탈퇴할 수 없습니다. 운영진에게 멘토 변경을 요청하세요.')
+    s.members = s.members.filter((m) => m !== t); save()
+  },
   async assignments(studyId) {
     gate('member')
     await delay()
@@ -624,6 +731,7 @@ export const api = {
 
   // misc
   async hof() { await delay(); return load().hof },
+  async hofGet(id) { await delay(); return load().hof.find((h) => h.id === id) || null },
   async recruitInfo() { return load().recruit },
   async recruitApply(d) {
     await delay(500); const r = load().recruit

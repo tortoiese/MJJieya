@@ -8,7 +8,7 @@ import Library from './pages/Library.jsx'
 import { Assignments, StudyDetail, StudyList } from './pages/Study.jsx'
 import { ProjectDetail, ProjectList, ProjectNew, ProjectProgress, ProjectRecruit, ReportDetail } from './pages/Project.jsx'
 import { WargameDetail, WargameEdit, WargameList, WargameNew, WargameScoreboard } from './pages/Wargame.jsx'
-import { Admin, About, ErrorPage, HallOfFame, Login, Me, Recruit } from './pages/Misc.jsx'
+import { Admin, About, ErrorPage, HallOfFame, HofDetail, Login, Me, Recruit } from './pages/Misc.jsx'
 import { WikiEdit, WikiHome, WikiPage } from './pages/Wiki.jsx'
 
 const g = (access, el) => <Guard access={access}>{el}</Guard>
@@ -22,6 +22,7 @@ export default function App() {
         <Route path="about" element={<About />} />
         <Route path="recruit" element={<Recruit />} />
         <Route path="hall-of-fame" element={<HallOfFame />} />
+        <Route path="hall-of-fame/:id" element={<HofDetail />} />
         {/* 위키(기수별 멤버 디렉터리): 열람 public, 편집(new / edit/*)은 부원·운영진 */}
         <Route path="wiki" element={<WikiHome />} />
         <Route path="wiki/new" element={g('member', <WikiEdit isNew />)} />

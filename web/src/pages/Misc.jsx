@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { LMS_BASE } from '../config/nav.js'
-import { Button, Card, EmptyState, Field, Icon, Input, PageHead, Select, Skeleton, Table, Tag, Textarea, fmtDate, useAsync, useToast } from '../components/ui/index.jsx'
+import { Button, Card, EmptyState, Field, Icon, Input, Markdown, PageHead, Select, Skeleton, Table, Tag, Textarea, fmtDate, useAsync, useToast } from '../components/ui/index.jsx'
 
 export function About() {
+  const { user } = useAuth()
   const vals = [['01', '호기심', '왜 동작하는지, 어떻게 깨지는지 끝까지 파고듭니다.'], ['02', '공유', '푼 문제와 배운 것은 자료로 남겨 다음 기수에게 넘깁니다.'], ['03', '윤리', '배운 기술은 허가된 환경에서만, 지키기 위해 사용합니다.']]
   return (
     <>
@@ -16,7 +17,7 @@ export function About() {
           <h2 style={{ fontSize: 'var(--fs-2xl)', marginBottom: 'var(--s-4)' }}>활동 분야</h2>
           <div className="row row--wrap">{['웹 해킹', '시스템/포너블', '리버싱', '암호', '포렌식', '모의해킹', '클라우드 보안'].map((t) => <Tag key={t} tone="accent">{t}</Tag>)}</div>
         </div>
-        <div className="cta-band" style={{ marginTop: 'var(--s-8)' }}><h2>함께할 사람을 찾고 있어요</h2><p>경험은 필요 없습니다.</p><Button variant="primary" size="lg" to="/recruit">입부 신청</Button></div>
+        {!user && <div className="cta-band" style={{ marginTop: 'var(--s-8)' }}><h2>함께할 사람을 찾고 있어요</h2><p>경험은 필요 없습니다.</p><Button variant="primary" size="lg" to="/recruit">입부 신청</Button></div>}
       </div>
     </>
   )
@@ -27,16 +28,46 @@ export function HallOfFame() {
   const years = data ? [...new Set(data.map((h) => h.year))].sort((a, b) => b - a) : []
   return (
     <>
-      <PageHead eyebrow="Hall of Fame" title="명예의 전당">MJSEC 부원들이 만든 성과의 기록.</PageHead>
+      <PageHead eyebrow="Hall of Fame" title="명예의 전당">MJSEC 부원들이 만든 성과의 기록. 카드를 눌러 자세한 내용을 확인하세요.</PageHead>
       <div className="container section--tight">
         {loading ? <Skeleton h={200} /> : (
           <div className="timeline">{years.map((y) => (
             <section key={y}><div className="year">{y}</div>
               {data.filter((h) => h.year === y).map((h) => (
-                <Card key={h.id} className="hof"><div className="hof__rank">{h.rank}</div>
-                  <div><h3>{h.event}</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{h.desc}</p>
-                    <div className="row row--wrap" style={{ marginTop: 10 }}><Tag tone="accent"><Icon name="trophy" size={12} />{h.team}</Tag>{h.members.map((m) => <Tag key={m}>{m}</Tag>)}</div></div></Card>))}
+                <Card key={h.id} to={`/hall-of-fame/${h.id}`} className="hof"><div className="hof__rank">{h.rank}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}><h3>{h.event}</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{h.desc}</p>
+                    <div className="row row--wrap" style={{ marginTop: 10 }}><Tag tone="accent"><Icon name="trophy" size={12} />{h.team}</Tag>{h.members.map((m) => <Tag key={m}>{m}</Tag>)}</div></div>
+                  <span className="hof__go" aria-hidden="true"><Icon name="right" size={20} /></span></Card>))}
             </section>))}</div>)}
+      </div>
+    </>
+  )
+}
+
+export function HofDetail() {
+  const { id } = useParams()
+  const { loading, data: h } = useAsync(() => api.hofGet(id), [id])
+  if (loading && !h) return <div className="container section"><Skeleton h={40} w="50%" /><div style={{ height: 16 }} /><Skeleton h={240} /></div>
+  if (!h) return <div className="container section"><EmptyState icon="trophy" title="기록을 찾을 수 없습니다" action={<Button to="/hall-of-fame">목록으로</Button>}>삭제되었거나 존재하지 않는 기록입니다.</EmptyState></div>
+  const row = (k, v) => v ? <div className="row row--between" style={{ alignItems: 'flex-start' }}><dt className="muted">{k}</dt><dd style={{ margin: 0, textAlign: 'right' }}>{v}</dd></div> : null
+  return (
+    <>
+      <PageHead eyebrow={`Hall of Fame · ${h.year}`} title={h.event}>{h.desc}</PageHead>
+      <div className="container section--tight" style={{ paddingTop: 'var(--s-5)' }}>
+        <div className="crumbs"><Link to="/hall-of-fame">명예의 전당</Link><span>/</span><span>{h.event}</span></div>
+        <div className="two-col">
+          <article className="card wiki__doc">{h.detail ? <Markdown text={h.detail} /> : <p className="faint">상세 내용이 아직 등록되지 않았습니다.</p>}</article>
+          <aside className="stack">
+            <Card className="hof-sum">
+              <div className="hof__rank hof__rank--lg">{h.rank}</div>
+              <dl className="stack" style={{ margin: 0, fontSize: 'var(--fs-sm)', gap: 'var(--s-2)', width: '100%' }}>
+                {row('대회', h.event)}{row('연도', h.year)}{row('일시', h.date)}{row('주최', h.organizer)}{row('장소', h.place)}{row('팀', h.team)}
+              </dl>
+            </Card>
+            <Card><h3 style={{ marginBottom: 'var(--s-3)' }}>팀원 {h.members.length}명</h3><div className="row row--wrap">{h.members.map((m) => <Tag key={m}>{m}</Tag>)}</div></Card>
+            <Button variant="outline" to="/hall-of-fame"><Icon name="left" size={16} />목록으로</Button>
+          </aside>
+        </div>
       </div>
     </>
   )

@@ -8,7 +8,7 @@ export const LMS_BASE = '/lms'
 export const NAV_ITEMS = [
   { key: 'about', group: 'about', label: '소개', desc: 'MJSEC은 어떤 동아리인가요', path: '/about', access: 'public' },
   { key: 'hof', group: 'about', label: '명예의 전당', desc: 'CTF 입상과 수상 기록', path: '/hall-of-fame', access: 'public' },
-  { key: 'recruit', group: 'about', label: '입부 신청', desc: '신입 부원 모집', path: '/recruit', access: 'public', cta: true },
+  { key: 'recruit', group: 'about', label: '입부 신청', desc: '신입 부원 모집', path: '/recruit', access: 'public', cta: true, guestOnly: true },
   { key: 'notice', group: 'lms', label: '공지사항', desc: '동아리 소식과 일정', path: `${LMS_BASE}/notice`, access: 'member' },
   { key: 'library', group: 'lms', label: '자료실', desc: '세미나·학습 자료', path: `${LMS_BASE}/library`, access: 'member' },
   { key: 'study', group: 'lms', label: '스터디', desc: '커리큘럼과 과제 제출', path: `${LMS_BASE}/study`, access: 'member' },

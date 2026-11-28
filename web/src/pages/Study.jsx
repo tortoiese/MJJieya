@@ -5,25 +5,66 @@ import { ACCEPT, safeHttpUrl, validateFile } from '../lib/upload.js'
 import Comments from '../components/Comments.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { LMS_BASE } from '../config/nav.js'
-import { Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, Skeleton, Tag, Textarea, fmtDate, fmtSize, useAsync, useToast } from '../components/ui/index.jsx'
+import { STUDY_ROLE_LABEL, canStudy } from '../config/study.js'
+import { Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, Select, Skeleton, Tag, Textarea, fmtDate, fmtSize, timeAgo, useAsync, useToast } from '../components/ui/index.jsx'
+
+function CreateStudyModal({ onClose, onDone }) {
+  const toast = useToast()
+  const cands = useAsync(() => api.studyMentorCandidates(), [])
+  const [f, setF] = useState({ title: '', field: '웹', gen: 9, period: '', desc: '', mentorId: '' })
+  const [busy, setBusy] = useState(false)
+  const mentorId = f.mentorId || cands.data?.[0]?.id || ''
+  const go = async () => {
+    setBusy(true)
+    try { await api.studyCreate({ ...f, mentorId }); toast('스터디를 개설했어요'); onDone(); onClose() }
+    catch (e) { toast(e.message, 'danger'); setBusy(false) }
+  }
+  return (
+    <Modal title="스터디 개설" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>취소</Button><Button variant="primary" onClick={go} disabled={busy || !f.title.trim() || !mentorId}>{busy ? '개설 중…' : '개설'}</Button></>}>
+      <Field label="스터디 이름"><Input value={f.title} maxLength={60} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="예: 웹 해킹 입문반" /></Field>
+      <div className="grid grid--2">
+        <Field label="분야"><Input value={f.field} maxLength={20} onChange={(e) => setF({ ...f, field: e.target.value })} /></Field>
+        <Field label="기수"><Input type="number" min="1" max="99" value={f.gen} onChange={(e) => setF({ ...f, gen: e.target.value })} /></Field>
+      </div>
+      <Field label="기간"><Input value={f.period} maxLength={40} onChange={(e) => setF({ ...f, period: e.target.value })} placeholder="2026.09 – 2026.12" /></Field>
+      <Field label="멘토" hint="멘토는 멘티를 초대하고, 신청을 수락하고, 방출할 수 있어요."><Select value={mentorId} onChange={(e) => setF({ ...f, mentorId: e.target.value })}>{(cands.data || []).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.gen}기)</option>)}</Select></Field>
+      <Field label="소개"><Textarea style={{ minHeight: 90 }} maxLength={500} value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} /></Field>
+    </Modal>
+  )
+}
 
 export function StudyList() {
-  const { loading, data } = useAsync(() => api.studies(), [])
+  const { role } = useAuth()
+  const toast = useToast()
+  const { loading, data, reload } = useAsync(() => api.studies(), [])
+  const invites = useAsync(() => api.myStudyInvites(), [])
+  const [creating, setCreating] = useState(false)
+  const respond = async (j, ok) => {
+    try { await api.studyRespond(j.id, ok); toast(ok ? '스터디에 참여했어요' : '초대를 거절했어요'); reload(); invites.reload() }
+    catch (e) { toast(e.message, 'danger') }
+  }
   return (
     <>
-      <PageHead eyebrow="Study" title="스터디">기수별·분야별 스터디에 참여하고 과제를 제출하세요.</PageHead>
+      <PageHead eyebrow="Study" title="스터디" action={role === 'admin' && <Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />스터디 개설</Button>}>기수별·분야별 스터디에 참여하고 과제를 제출하세요.</PageHead>
       <div className="container" style={{ paddingTop: 'var(--s-6)' }}>
+        {invites.data?.length > 0 && (
+          <div className="stack" style={{ marginBottom: 'var(--s-5)' }}>{invites.data.map((j) => (
+            <Card key={j.id} className="row row--between row--wrap" style={{ borderColor: 'var(--accent-line)' }}>
+              <div><Tag tone="accent">초대</Tag> <b>{j.studyTitle}</b> 스터디에서 멘티로 초대했어요 <span className="faint" style={{ fontSize: 'var(--fs-sm)' }}>· {j.invitedBy} · {timeAgo(j.createdAt)}</span></div>
+              <div className="row"><Button size="sm" variant="primary" onClick={() => respond(j, true)}>수락</Button><Button size="sm" variant="ghost" onClick={() => respond(j, false)}>거절</Button></div>
+            </Card>))}</div>)}
         {loading ? <div className="grid grid--3"><Skeleton h={220} /><Skeleton h={220} /><Skeleton h={220} /></div> : (
           <div className="grid grid--3">{data.map((s) => (
             <Card key={s.id} to={`${LMS_BASE}/study/${s.id}`} className="study-card">
-              <div className="row row--between"><Tag tone="accent">{s.field}</Tag><Tag tone={s.status === 'open' ? 'success' : undefined}>{s.status === 'open' ? '진행 중' : '종료'}</Tag></div>
+              <div className="row row--between"><div className="row row--wrap"><Tag tone="accent">{s.field}</Tag>{s.myRole && <Tag tone={s.myRole === 'mentor' ? 'info' : undefined}>내 역할 · {STUDY_ROLE_LABEL[s.myRole]}</Tag>}</div><Tag tone={s.status === 'open' ? 'success' : undefined}>{s.status === 'open' ? '진행 중' : '종료'}</Tag></div>
               <h3>{s.title}</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{s.desc}</p>
               <div className="row row--between" style={{ marginTop: 'auto' }}>
-                <div className="avatars">{s.members.slice(0, 4).map((m) => <span key={m} className="avatar">{m[0]}</span>)}</div>
+                <div className="row" style={{ gap: 'var(--s-2)' }}><div className="avatars">{s.members.slice(0, 4).map((m) => <span key={m.key} className="avatar" title={`${m.name} · ${STUDY_ROLE_LABEL[m.role]}`}>{m.name[0]}</span>)}</div><span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>멘토 {s.mentor} · {s.members.length}명</span></div>
                 <span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{s.period}</span>
               </div>
             </Card>))}</div>)}
       </div>
+      {creating && <CreateStudyModal onClose={() => setCreating(false)} onDone={reload} />}
     </>
   )
 }
@@ -103,6 +144,99 @@ function CurriculumEditor({ study, onCancel, onSaved }) {
   )
 }
 
+function ApplyStudyModal({ study, onClose, onDone }) {
+  const toast = useToast()
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const go = async () => {
+    setBusy(true)
+    try { await api.studyApply(study.id, message); toast('참여 신청을 보냈어요. 멘토가 확인하면 알려드려요.'); onDone(); onClose() }
+    catch (e) { toast(e.message, 'danger'); setBusy(false) }
+  }
+  return (
+    <Modal title={`참여 신청 · ${study.title}`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>취소</Button><Button variant="primary" onClick={go} disabled={busy}>{busy ? '보내는 중…' : '신청하기'}</Button></>}>
+      <Field label="멘토에게 한마디 (선택)" hint="참여하려는 이유나 목표를 적어 주세요. (300자)"><Textarea value={message} maxLength={300} onChange={(e) => setMessage(e.target.value)} /></Field>
+    </Modal>
+  )
+}
+
+// 멘토·운영진: 멘티 초대 / 신청 수락·거절 / 방출.  멘티·일반 부원: 참여 신청, 초대 수락·거절, 탈퇴.
+function StudyMembers({ s, onChange }) {
+  const { user, role } = useAuth()
+  const toast = useToast()
+  const manage = canStudy('invite', s.myRole, role)
+  const joins = useAsync(() => (manage ? api.studyJoins(s.id) : Promise.resolve([])), [s.id, manage])
+  const inv = useAsync(() => (manage ? api.studyInvitable(s.id) : Promise.resolve([])), [s.id, manage])
+  const cands = useAsync(() => (role === 'admin' ? api.studyMentorCandidates() : Promise.resolve([])), [role])
+  const [pick, setPick] = useState('')
+  const [mentorPick, setMentorPick] = useState('')
+  const [applying, setApplying] = useState(false)
+  const refresh = () => { onChange(); joins.reload(); inv.reload() }
+  const run = async (fn, msg) => { try { await fn(); if (msg) toast(msg); refresh() } catch (e) { toast(e.message, 'danger') } }
+  const mentor = s.members.find((m) => m.role === 'mentor')
+  const mentees = s.members.filter((m) => m.role === 'mentee')
+  const apps = (joins.data || []).filter((j) => j.type === 'application' && j.status === 'pending')
+  const sent = (joins.data || []).filter((j) => j.type === 'invite' && j.status === 'pending')
+  const target = pick || inv.data?.[0]?.id || ''
+  return (
+    <>
+      <Card>
+        <h3>멤버 {s.members.length}명</h3>
+        <ul className="smem">
+          {[mentor, ...mentees].filter(Boolean).map((m) => (
+            <li key={m.key} className="smem__row">
+              <span className="avatar">{m.name[0]}</span><span className="smem__n">{m.name}{m.userId === user.id && <span className="faint"> (나)</span>}</span>
+              <Tag tone={m.role === 'mentor' ? 'accent' : undefined}>{STUDY_ROLE_LABEL[m.role]}</Tag>
+              {manage && m.role === 'mentee' && <Button size="sm" variant="danger" onClick={() => confirm(`${m.name} 님을 스터디에서 방출할까요?`) && run(() => api.studyRemoveMember(s.id, m.key), '방출했어요')}>방출</Button>}
+            </li>))}
+        </ul>
+        {s.myRole === 'mentee' && <Button size="sm" variant="ghost" style={{ marginTop: 'var(--s-3)' }} onClick={() => confirm('스터디에서 탈퇴할까요?') && run(() => api.studyLeave(s.id), '탈퇴했어요')}>스터디 탈퇴</Button>}
+      </Card>
+
+      {!s.myRole && role !== 'admin' && (
+        <Card>
+          <h3 style={{ marginBottom: 'var(--s-3)' }}>참여하기</h3>
+          {s.myJoin?.type === 'invite' ? (
+            <div className="stack" style={{ gap: 'var(--s-3)' }}><div className="alert alert--info">멘티로 초대받았어요.</div>
+              <div className="row"><Button variant="primary" onClick={() => run(() => api.studyRespond(s.myJoin.id, true), '스터디에 참여했어요')}>수락</Button><Button variant="ghost" onClick={() => run(() => api.studyRespond(s.myJoin.id, false), '초대를 거절했어요')}>거절</Button></div></div>
+          ) : s.myJoin?.type === 'application' ? <Tag tone="info">신청 완료 · 멘토 검토 대기</Tag>
+            : s.status === 'open' ? <Button variant="primary" block onClick={() => setApplying(true)}>참여 신청</Button>
+            : <Tag>종료된 스터디</Tag>}
+        </Card>)}
+
+      {manage && (
+        <Card className="stack">
+          <div><h3>멘티 관리</h3><p className="faint" style={{ fontSize: 'var(--fs-xs)', marginTop: 4 }}>멘토와 운영진은 멘티를 초대하고, 신청을 수락하고, 방출할 수 있어요.</p></div>
+          <div className="smem-sec" style={{ borderTop: 0, paddingTop: 0 }}>
+            <h4>멘티 초대</h4>
+            {inv.data?.length ? <div className="row"><Select value={target} onChange={(e) => setPick(e.target.value)} aria-label="초대할 부원" style={{ height: 38 }}>{inv.data.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.gen}기)</option>)}</Select>
+              <Button size="sm" variant="primary" disabled={!target || s.status !== 'open'} onClick={() => run(() => api.studyInvite(s.id, target), '초대를 보냈어요')}>초대</Button></div>
+              : <p className="faint" style={{ fontSize: 'var(--fs-sm)' }}>초대할 수 있는 부원이 없어요.</p>}
+          </div>
+          <div className="smem-sec">
+            <h4>받은 참여 신청 {apps.length > 0 && <span className="mono" style={{ color: 'var(--accent)' }}>{apps.length}</span>}</h4>
+            {!apps.length ? <p className="faint" style={{ fontSize: 'var(--fs-sm)' }}>대기 중인 신청이 없어요.</p> : apps.map((j) => (
+              <div key={j.id} className="stack" style={{ gap: 6 }}>
+                <div className="smem-join"><span><b>{j.name}</b> <span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{timeAgo(j.createdAt)}</span></span>
+                  <span className="row"><Button size="sm" variant="primary" onClick={() => run(() => api.studyDecide(j.id, 'accepted'), '멘티로 받았어요')}>수락</Button><Button size="sm" variant="ghost" onClick={() => run(() => api.studyDecide(j.id, 'rejected'), '거절했어요')}>거절</Button></span></div>
+                {j.message && <p className="muted" style={{ fontSize: 'var(--fs-xs)', whiteSpace: 'pre-wrap' }}>{j.message}</p>}
+              </div>))}
+          </div>
+          {sent.length > 0 && (
+            <div className="smem-sec"><h4>보낸 초대 (응답 대기)</h4>
+              {sent.map((j) => <div key={j.id} className="smem-join"><span><b>{j.name}</b> <span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{timeAgo(j.createdAt)}</span></span><Button size="sm" variant="ghost" onClick={() => run(() => api.studyCancelInvite(j.id), '초대를 취소했어요')}>취소</Button></div>)}
+            </div>)}
+          {role === 'admin' && (
+            <div className="smem-sec"><h4>멘토 변경 (운영진)</h4>
+              <div className="row"><Select value={mentorPick || mentor?.userId || ''} onChange={(e) => setMentorPick(e.target.value)} aria-label="멘토" style={{ height: 38 }}>{(cands.data || []).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.gen}기)</option>)}</Select>
+                <Button size="sm" variant="outline" disabled={!mentorPick || mentorPick === mentor?.userId} onClick={() => confirm('멘토를 변경할까요? 기존 멘토는 멘티가 됩니다.') && run(() => api.studySetMentor(s.id, mentorPick), '멘토를 변경했어요')}>변경</Button></div>
+            </div>)}
+        </Card>)}
+      {applying && <ApplyStudyModal study={s} onClose={() => setApplying(false)} onDone={refresh} />}
+    </>
+  )
+}
+
 export function StudyDetail() {
   const { id } = useParams()
   const { role } = useAuth()
@@ -162,8 +296,7 @@ export function StudyDetail() {
               <div className="row row--between"><dt className="muted">기간</dt><dd style={{ margin: 0 }} className="mono">{s.period}</dd></div>
               <div className="row row--between"><dt className="muted">상태</dt><dd style={{ margin: 0 }}>{s.status === 'open' ? '진행 중' : '종료'}</dd></div>
             </dl></Card>
-          <Card><h3 style={{ marginBottom: 'var(--s-3)' }}>멤버 {s.members.length}명</h3>
-            <div className="row row--wrap">{s.members.map((m) => <Tag key={m}>{m}</Tag>)}</div></Card>
+          <StudyMembers s={s} onChange={reload} />
         </aside>
       </div>
     </>

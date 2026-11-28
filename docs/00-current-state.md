@@ -51,3 +51,9 @@ cd web && npm install && npm run dev   # http://127.0.0.1:5173
 - 프로젝트 상세 상단에 팀 멤버와 GitHub 저장소 링크, 진행 중/종료 프로젝트 분리.
 - WARGAME: `web/src/config/wargame.js`. 플래그는 `sha256("<문제id>:<플래그>")` 해시로만 저장하며 API 응답에 포함하지 않는다(실서버에서는 솔트·느린 해시·서버측 rate limit 필요).
 - **데모 플래그(개발 확인용, 프로덕션에 사용 금지)**: wg1 `MJSEC{welcome_to_mjsec_wargame}` · wg2 `MJSEC{c00kies_are_n0t_s3cure}` · wg3 `MJSEC{small_e_is_bad_e}` · wg4 `MJSEC{x0r_k3y_1337}` · wg5 `MJSEC{r3t2win_succ3ss}` · wg6 `MJSEC{lsb_st3g0_f0und}`
+
+## 스터디 멘토/멘티 · 입부 신청 숨김 · 명예의 전당 상세 · 외부 링크
+- 스터디 권한: `web/src/config/study.js`. 멘토·운영진 = 멘티 초대 / 신청 수락 / 방출. 초대는 초대받은 부원이 수락해야 멤버가 된다. 졸업생은 LMS 접근이 불가능해 데모 시드의 s2 멘토를 현역 부원(정하늘)로 조정했다.
+- 입부 신청: `nav.js` 의 `guestOnly` 플래그 하나로 내비·드롭다운·모바일 메뉴·푸터를 제어하고, 랜딩/소개의 신청 버튼도 로그인하면 숨긴다. `/recruit` 경로 자체는 유지.
+- 명예의 전당: `/hall-of-fame/:id` 상세(샘플 데이터).
+- 외부 링크 설정: `web/src/config/site.js` (GitHub, Instagram). Discord 초대 링크는 공개된 곳에 없어 비워 두었고, 값을 채우면 푸터에 자동으로 나타난다.

@@ -60,7 +60,7 @@ function Locked({ title, next, children }) {
 }
 
 export default function Landing() {
-  const { role } = useAuth()
+  const { role, user } = useAuth()
   const member = canAccess('member', role) // LMS 콘텐츠(공지·선배의 한마디)는 부원에게만 노출
   const notices = useAsync(() => (member ? api.boardList('notice', { size: 3 }) : Promise.resolve(null)), [member])
   const alumni = useAsync(() => (member ? api.boardList('alumni', { size: 2 }) : Promise.resolve(null)), [member])
@@ -73,7 +73,7 @@ export default function Landing() {
             <h1>해킹을 배우고,<br /><span className="grad">지키는 사람들.</span></h1>
             <p className="hero__lead">MJSEC은 명지대학교 정보보안 동아리입니다. 경험이 없어도 괜찮습니다. 호기심과 끈기만 있으면 함께 성장할 수 있어요.</p>
             <div className="hero__cta">
-              <Button variant="primary" size="lg" to="/recruit">입부 신청하기 <Icon name="arrow" size={18} /></Button>
+              {!user && <Button variant="primary" size="lg" to="/recruit">입부 신청하기 <Icon name="arrow" size={18} /></Button>}
               <Button variant="outline" size="lg" to="/about">동아리 소개</Button>
             </div>
           </div>
@@ -130,6 +130,7 @@ export default function Landing() {
         )}
       </section>
 
+      {!user && (
       <section className="container" style={{ paddingTop: 'var(--s-5)' }}>
         <div className="cta-band">
           <h2>다음 기수는 당신입니다</h2>
@@ -137,6 +138,7 @@ export default function Landing() {
           <Button variant="primary" size="lg" to="/recruit">지금 지원하기</Button>
         </div>
       </section>
+      )}
     </>
   )
 }
