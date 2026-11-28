@@ -397,3 +397,5 @@ label.chk__row:hover { background: var(--surface-2); }
 @media (max-width: 520px) { .gradeflow { grid-template-columns: 1fr; } }
 
 .signup-done { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--success-soft); color: var(--success); margin-bottom: var(--s-4); }
+
+.danger-zone { border-color: var(--danger); }

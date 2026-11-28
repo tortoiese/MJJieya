@@ -7,6 +7,8 @@ export const GRADES = {
   newbie: { label: '신입부원', tone: 'warning', desc: '가입한 첫 학기' },
   associate: { label: '준회원', tone: 'info', desc: '가입 후 두 번째 학기' },
   regular: { label: '정회원', tone: 'success', desc: '가입 후 세 번째 학기부터' },
+  president: { label: '회장', tone: 'accent', desc: '최상위 권한 · 운영진 권한 전부 + 부회장 임명 · 회장 위임' },
+  vice: { label: '부회장', tone: 'accent', desc: '운영진 권한 전부 + 운영진 권한 부여' },
   admin: { label: '운영진', tone: 'accent', desc: '동아리 운영진' },
   alumni: { label: '졸업생', tone: '', desc: '졸업한 선배' },
 }
@@ -29,7 +31,7 @@ export function semestersSince(joinedAt, at = new Date()) {
 
 export function gradeKey(user, at = new Date()) {
   if (!user) return null
-  if (user.role === 'admin') return 'admin'
+  if (user.role === 'admin') return user.post === 'president' ? 'president' : user.post === 'vice' ? 'vice' : 'admin'
   if (user.role === 'alumni') return 'alumni'
   if (user.role !== 'member') return null // 승인 대기·거절 등
   const n = semestersSince(user.joinedAt, at)
@@ -66,3 +68,17 @@ export function nextGrade(user, at = new Date()) {
   if (key === 'associate') return { key: 'regular', label: GRADES.regular.label, at: semesterLabel(semesterIndex(at) + 1) }
   return null
 }
+
+// ---- 회장 / 부회장 (role 은 모두 'admin' → 운영진 권한을 전부 갖고, 직위(post)로 추가 권한을 구분)
+//   회장(president): 최상위. 부회장 임명·해임, 회장 권한 위임, 운영진 권한 부여
+//   부회장(vice)    : 운영진 권한 부여(+회수)
+//   운영진(admin)   : 그 외 모든 관리 기능. 단, 운영진 권한 부여/회수는 회장·부회장 고유 권한
+export const isTop = (u) => u?.role === 'admin' && u.post === 'president'
+export const isLeader = (u) => u?.role === 'admin' && (u.post === 'president' || u.post === 'vice')
+// 화면 표기: 현직 회장은 'N기 회장', 그 외는 등급 이름
+export function postLabel(u) {
+  const g = gradeOf(u); if (!g) return ''
+  return g.key === 'president' && u.presidentTerm ? `${u.presidentTerm}기 회장` : g.label
+}
+// 회장직을 마친 사람에게 남는 명예 직함 ('7기 회장'). 현직 회장의 현재 기수는 제외
+export const honorTags = (u) => (u?.terms || []).filter((t) => t.post === 'president' && !(u.post === 'president' && t.term === u.presidentTerm)).map((t) => `${t.term}기 회장`)

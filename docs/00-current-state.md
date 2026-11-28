@@ -70,3 +70,9 @@ cd web && npm install && npm run dev   # http://127.0.0.1:5173
 - 운영진: `/admin → 가입 승인` (`pendingSignups`, `signupDecide`). 승인 시 `role=member`, `joinedAt=now`, `gen=genOf()`. 거절은 `role='rejected'`(로그인 불가, 같은 정보로 재신청 가능).
 - 로그인: 비밀번호가 맞을 때만 pending/rejected 안내(403)를 낸다 — 틀리면 401.
 - 프로필 편집: `updateProfile`(photo/dept/bio/github, 부분 수정), `changePassword`(현재 비밀번호 확인, 시드 평문 계정은 변경 시 해시로 전환). 이름 변경은 비대상.
+
+## 회장 · 부회장
+- 직위는 `user.post`('president'|'vice') 로 표현하고 `role` 은 모두 `admin` 으로 유지한다 → 기존의 모든 운영진 게이트(`gate('admin')` 등)를 그대로 통과한다. 추가 제한만 `isTop`/`isLeader`(config/grade.js) 로 건다.
+- `setRole`: 운영진 권한 부여·회수는 `isLeader`, 부회장 변경은 `isTop`, 회장은 변경 불가(`transferPresidency` 로만). `appointVice(id|null)`, `transferPresidency(id, {term, formerRole})` 는 회장 전용.
+- 위임 시: 새 회장 `role=admin, post=president, presidentTerm=N`, 이전 회장은 `post` 제거 + `formerRole`(member/alumni) + `terms` 에 `{post:'president', term}` 이력 유지 → `honorTags()` 가 프로필에 'N기 회장' 표시.
+- 데모 시드: `president`(한회장, 10기), `vice`(윤부회장). 기존 `admin` 은 일반 운영진.

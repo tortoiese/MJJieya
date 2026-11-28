@@ -5,7 +5,7 @@
 import { canAccess } from '../config/nav.js'
 import { PROGRESS_STATUS, can, currentWeek } from '../config/project.js'
 import { canStudy } from '../config/study.js'
-import { ALUMNI_DEFAULT_GRANTS, cleanGrants, genOf } from '../config/grade.js'
+import { ALUMNI_DEFAULT_GRANTS, cleanGrants, genOf, isLeader, isTop } from '../config/grade.js'
 import { WG_CATEGORIES, WG_DIFFICULTY, WG_MAX_FILES, WG_MAX_LINKS, WG_POINTS, WG_RATE } from '../config/wargame.js'
 import { ALLOWED as UPLOAD_ALLOWED, MAX as UPLOAD_MAX, safeHttpUrl } from './upload.js'
 
@@ -98,6 +98,7 @@ function load() {
   // 가입 학기(등급 산정용) 마이그레이션: 데모 계정은 학기별 등급이 골고루 보이도록 고정, 그 외는 오늘로
   db.users.forEach((u) => { if (!u.joinedAt) u.joinedAt = SEED_JOINED[u.id] || now() })
   db.users.forEach((u) => { if (u.role === 'alumni' && !Array.isArray(u.grants)) u.grants = [...ALUMNI_DEFAULT_GRANTS] })
+  db.users.forEach((u) => { if (u.post === 'president' && !u.terms) u.terms = [{ post: 'president', term: u.presidentTerm || 1 }] })
   if (!db.projects) Object.assign(db, seedProjects())
   // 기존 저장 데이터 보강(마이그레이션): 프로젝트 저장소, 보고서 요약/체크리스트, 워게임
   db.projects.forEach((p) => { if (p.repoUrl === undefined) p.repoUrl = SEED_REPOS[p.id] || '' })
@@ -120,9 +121,11 @@ function load() {
 
 const weeksAgo = (w) => daysAgo(w * 7)
 // 데모 계정 가입일: 정회원(김명지) / 준회원(정하늘) / 신입부원(오서준) 이 모두 보이도록
-const SEED_JOINED = { u1: '2023-03-02T00:00:00.000Z', u2: '2025-03-04T00:00:00.000Z', u3: '2020-03-02T00:00:00.000Z', u4: '2026-03-05T00:00:00.000Z', u5: '2026-09-03T00:00:00.000Z' }
+const SEED_JOINED = { u1: '2023-03-02T00:00:00.000Z', u2: '2025-03-04T00:00:00.000Z', u3: '2020-03-02T00:00:00.000Z', u4: '2026-03-05T00:00:00.000Z', u5: '2026-09-03T00:00:00.000Z', u6: '2022-03-02T00:00:00.000Z', u7: '2024-03-04T00:00:00.000Z' }
 const EXTRA_USERS = [
   { id: 'u4', username: 'member2', password: 'member1234', name: '정하늘', role: 'member', gen: 9, studentNo: '60221111' },
+  { id: 'u6', username: 'president', password: 'president1234', name: '한회장', role: 'admin', post: 'president', presidentTerm: 10, terms: [{ post: 'president', term: 10 }], gen: 8, studentNo: '60200001' },
+  { id: 'u7', username: 'vice', password: 'vice1234', name: '윤부회장', role: 'admin', post: 'vice', gen: 9, studentNo: '60210002' },
   { id: 'u5', username: 'member3', password: 'member1234', name: '오서준', role: 'member', gen: 9, studentNo: '60222222' },
 ]
 const post = (id, projectId, week, title, body, percent, status, authorId, author, authorRole, ago) => ({ id, projectId, week, title, body, percent, status, authorId, author, authorRole, createdAt: daysAgo(ago) })
@@ -829,16 +832,50 @@ export const api = {
   async applications() { need(me()?.role === 'admin'); return load().recruit.applications },
   async setApplication(id, status) { need(me()?.role === 'admin'); load().recruit.applications.find((a) => a.id === id).status = status; save() },
   async users() { need(me()?.role === 'admin'); return load().users.filter((u) => ['member', 'alumni', 'admin'].includes(u.role)).map(strip) },
-  // 등급 변경(운영진 전용). 졸업생으로 바꾸면 기본 권한(선배의 한마디 작성)만 부여되고, 나머지는 setGrants 로 열어 준다.
+  // 등급 변경(운영진). 졸업생으로 바꾸면 기본 권한(선배의 한마디 작성)만 부여되고, 나머지는 setGrants 로 열어 준다.
+  // ※ '운영진 권한 부여·회수'는 회장·부회장 고유 권한이고, 회장 자리는 transferPresidency 로만 넘길 수 있다.
   async setRole(id, role) {
     const a = me(); need(a?.role === 'admin')
     if (!['member', 'alumni', 'admin'].includes(role)) throw bad('잘못된 등급입니다.')
     if (id === a.id) throw bad('자신의 등급은 바꿀 수 없습니다.')
-    const u = load().users.find((x) => x.id === id); if (!u) throw bad('사용자를 찾을 수 없습니다.', 404)
+    const u = load().users.find((x) => x.id === id); if (!u || !['member', 'alumni', 'admin'].includes(u.role)) throw bad('사용자를 찾을 수 없습니다.', 404)
+    need(u.post !== 'president', '회장 권한은 [회장 권한 위임]으로만 넘길 수 있습니다.')
+    if (u.post === 'vice') need(isTop(a), '부회장 변경은 회장만 할 수 있습니다.')
+    if (role === 'admin' || u.role === 'admin') need(isLeader(a), '운영진 권한 부여·회수는 회장과 부회장만 할 수 있습니다.')
+    if (role === u.role) return
     u.role = role
+    delete u.post; delete u.presidentTerm
     if (role === 'alumni') u.grants = cleanGrants(u.grants).length ? cleanGrants(u.grants) : [...ALUMNI_DEFAULT_GRANTS]
     else delete u.grants
     save()
+  },
+  // 부회장 임명/해임 (회장 전용). id=null 이면 해임(운영진으로 남음). 부회장은 한 명.
+  async appointVice(id) {
+    const a = me(); need(isTop(a), '부회장 임명은 회장만 할 수 있습니다.')
+    const d = load()
+    if (id === null) { d.users.forEach((u) => { if (u.post === 'vice') delete u.post }); save(); return true }
+    const t = d.users.find((x) => x.id === id); if (!t || !['member', 'alumni', 'admin'].includes(t.role)) throw bad('사용자를 찾을 수 없습니다.', 404)
+    if (t.id === a.id) throw bad('회장은 부회장이 될 수 없습니다.')
+    d.users.forEach((u) => { if (u.post === 'vice') delete u.post })
+    t.role = 'admin'; t.post = 'vice'; delete t.grants; save(); return true
+  },
+  // 회장 권한 위임 (회장 전용). 새 회장이 모든 권한을 갖고, 이전 회장은 'N기 회장' 직함만 남은 채 부원/졸업생이 된다.
+  async transferPresidency(id, { term, formerRole } = {}) {
+    await delay(300); const a = me(); need(isTop(a), '회장만 위임할 수 있습니다.')
+    const d = load()
+    const t = d.users.find((x) => x.id === id); if (!t || !['member', 'alumni', 'admin'].includes(t.role)) throw bad('위임할 사용자를 찾을 수 없습니다.', 404)
+    if (t.id === a.id) throw bad('다른 계정에게만 위임할 수 있습니다.')
+    const n = Number(term === undefined || term === '' ? (a.presidentTerm || 0) + 1 : term)
+    if (!Number.isInteger(n) || n < 1 || n > 99) throw bad('기수는 1~99 사이의 숫자입니다.')
+    if (!['member', 'alumni'].includes(formerRole)) throw bad('위임 후 신분(부원/졸업생)을 선택하세요.')
+    const old = d.users.find((x) => x.id === a.id)
+    // 새 회장
+    t.role = 'admin'; t.post = 'president'; t.presidentTerm = n; t.terms = [...(t.terms || []), { post: 'president', term: n }]; delete t.grants
+    // 이전 회장: 권한 전부 이양, 명예 직함(terms)만 남김
+    delete old.post; delete old.presidentTerm; old.terms = old.terms?.length ? old.terms : [{ post: 'president', term: a.presidentTerm || n - 1 }]
+    old.role = formerRole
+    if (formerRole === 'alumni') old.grants = [...ALUMNI_DEFAULT_GRANTS]; else delete old.grants
+    save(); return true
   },
   // 졸업생이 쓸 수 있는 기능을 운영진이 개별 지정
   async setGrants(id, grants) {

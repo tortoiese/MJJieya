@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { LMS_BASE } from '../config/nav.js'
-import { ALUMNI_FEATURES, GRADES, gradeOf, nextGrade, semesterLabel, semesterIndex } from '../config/grade.js'
+import { ALUMNI_FEATURES, GRADES, gradeOf, honorTags, isLeader, isTop, nextGrade, postLabel, semesterLabel, semesterIndex } from '../config/grade.js'
 import { resizeProfilePhoto } from '../lib/upload.js'
 import { Avatar, Button, Card, EmptyState, Modal, Field, Icon, Input, Markdown, PageHead, Select, Skeleton, Table, Tag, Textarea, fmtDate, useAsync, useToast } from '../components/ui/index.jsx'
 
@@ -132,7 +132,7 @@ export function Login() {
         </form>
         <p className="muted" style={{ marginTop: 'var(--s-4)', fontSize: 'var(--fs-sm)' }}>아직 계정이 없나요? <Link to={next ? `/signup?next=${encodeURIComponent(safe)}` : '/signup'}>회원가입</Link></p>
         <div className="demo"><div style={{ marginBottom: 4 }}>로컬 데모 계정 (클릭하면 입력)</div>
-          {[['admin', 'admin1234', '운영진'], ['member', 'member1234', '정회원'], ['member2', 'member1234', '준회원'], ['member3', 'member1234', '신입부원'], ['alumni', 'alumni1234', '졸업생 · 부여된 권한만']].map(([a, b, c]) => <div key={a}><button type="button" onClick={() => { setU(a); setP(b) }}>{a} / {b}</button> <span className="faint">· {c}</span></div>)}</div>
+          {[['president', 'president1234', '회장'], ['vice', 'vice1234', '부회장'], ['admin', 'admin1234', '운영진'], ['member', 'member1234', '정회원'], ['member2', 'member1234', '준회원'], ['member3', 'member1234', '신입부원'], ['alumni', 'alumni1234', '졸업생 · 부여된 권한만']].map(([a, b, c]) => <div key={a}><button type="button" onClick={() => { setU(a); setP(b) }}>{a} / {b}</button> <span className="faint">· {c}</span></div>)}</div>
       </Card>
     </div>
   )
@@ -279,7 +279,7 @@ export function Me() {
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <h2 style={{ fontSize: 'var(--fs-xl)' }}>{user.name}</h2>
-            <div className="row" style={{ marginTop: 6 }}><Tag tone={g.tone || undefined}>{g.label}</Tag><Tag>{user.gen}기</Tag><span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{user.studentNo}</span></div>
+            <div className="row" style={{ marginTop: 6 }}><Tag tone={g.tone || undefined}>{postLabel(user)}</Tag>{honorTags(user).map((h) => <Tag key={h} tone="accent">{h}</Tag>)}<Tag>{user.gen}기</Tag><span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{user.studentNo}</span></div>
             {(user.dept || user.bio || user.github) && <div style={{ marginTop: 'var(--s-3)', fontSize: 'var(--fs-sm)' }}>
               {user.dept && <div className="muted">{user.dept}</div>}
               {user.bio && <div>{user.bio}</div>}
@@ -287,7 +287,10 @@ export function Me() {
             </div>}
             <p className="muted" style={{ marginTop: 'var(--s-3)', fontSize: 'var(--fs-sm)' }}>
               {user.role === 'member' && <>가입 {semesterLabel(semesterIndex(user.joinedAt))} · 현재 {g.semester}번째 학기입니다.{nx ? ` ${nx.at}부터 ${nx.label}이 됩니다.` : ''}</>}
-              {user.role === 'admin' && '운영진 계정은 가입 학기와 관계없이 별도 등급입니다.'}
+              {user.post === 'president' && `${user.presidentTerm}기 회장 — 운영진 권한을 모두 갖고, 부회장 임명과 회장 권한 위임을 할 수 있습니다.`}
+              {user.post === 'vice' && '부회장 — 운영진 권한을 모두 갖고, 운영진 권한을 부여·회수할 수 있습니다.'}
+              {user.role === 'admin' && !user.post && '운영진 계정은 가입 학기와 관계없이 별도 등급입니다.'}
+              {user.role !== 'admin' && honorTags(user).length > 0 && `${honorTags(user).join(', ')}을 지낸 선배입니다.`}
               {isAlumni && '졸업생 계정은 운영진이 부여한 기능만 사용할 수 있습니다.'}
             </p>
           </div>
@@ -322,6 +325,55 @@ function GrantModal({ u, onClose, onSaved }) {
   )
 }
 
+// 회장 전용: 부회장 임명/해임 + 회장 권한 위임(버튼 한 번으로 모든 권한 이양)
+function PresidentPanel({ users, self, onChanged }) {
+  const toast = useToast(); const nav = useNavigate(); const { refresh } = useAuth()
+  const others = users.filter((u) => u.id !== self.id)
+  const vice = users.find((u) => u.post === 'vice')
+  const [viceId, setViceId] = useState('')
+  const [to, setTo] = useState('')
+  const [term, setTerm] = useState(String((self.presidentTerm || 0) + 1))
+  const [former, setFormer] = useState('alumni')
+  const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const label = (u) => `${u.name} · ${postLabel(u)} · ${u.gen}기`
+  const run = async (fn, ok) => { setBusy(true); try { await fn(); toast(ok); setViceId(''); onChanged() } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) } }
+  const transfer = async () => {
+    setBusy(true)
+    try {
+      await api.transferPresidency(to, { term, formerRole: former })
+      toast(`회장 권한을 위임했습니다. ${term}기 회장으로 프로필에 남습니다.`)
+      nav('/me'); await refresh() // 권한이 사라졌으니 관리 화면을 떠난 뒤 세션 갱신
+    } catch (x) { toast(x.message, 'danger'); setBusy(false) }
+  }
+  return (
+    <div className="stack" style={{ maxWidth: 640 }}>
+      <Card>
+        <h3 style={{ marginBottom: 'var(--s-2)' }}>부회장 임명</h3>
+        <p className="muted" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--s-4)' }}>부회장은 운영진 권한을 모두 갖고, 운영진 권한을 부여·회수할 수 있습니다. 임명하면 자동으로 운영진이 됩니다. (한 명)</p>
+        {vice && <div className="row row--between" style={{ marginBottom: 'var(--s-4)' }}><span>현재 부회장: <b>{vice.name}</b></span><Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.appointVice(null), '부회장을 해임했습니다(운영진으로 남음)')}>해임</Button></div>}
+        <div className="row" style={{ gap: 'var(--s-3)' }}>
+          <Select value={viceId} onChange={(e) => setViceId(e.target.value)} aria-label="부회장 후보"><option value="">{vice ? '다른 사람으로 교체…' : '부회장으로 임명할 사람…'}</option>{others.filter((u) => u.post !== 'vice').map((u) => <option key={u.id} value={u.id}>{label(u)}</option>)}</Select>
+          <Button variant="primary" disabled={!viceId || busy} onClick={() => run(() => api.appointVice(viceId), '부회장으로 임명했습니다')}>임명</Button>
+        </div>
+      </Card>
+      <Card className="danger-zone">
+        <h3 style={{ marginBottom: 'var(--s-2)' }}>회장 권한 위임</h3>
+        <p className="muted" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--s-4)' }}>졸업하거나 다음 회장에게 넘길 때 사용합니다. 버튼 한 번으로 <b>모든 권한이 즉시 새 회장에게 이양</b>되고, 나는 <b>{term || '?'}기 회장</b> 직함만 프로필에 남습니다.</p>
+        <div className="stack">
+          <Field label="다음 회장"><Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">선택…</option>{others.map((u) => <option key={u.id} value={u.id}>{label(u)}</option>)}</Select></Field>
+          <div className="grid grid--2">
+            <Field label="내 회장 기수" hint="프로필에 'N기 회장'으로 남습니다"><Input type="number" min={1} max={99} value={term} onChange={(e) => setTerm(e.target.value)} /></Field>
+            <Field label="위임 후 내 신분"><Select value={former} onChange={(e) => setFormer(e.target.value)}><option value="alumni">졸업생 (부여된 권한만)</option><option value="member">부원으로 남기</option></Select></Field>
+          </div>
+          <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span>위임하면 즉시 모든 권한을 잃으며, 되돌리려면 새 회장이 다시 위임해야 한다는 것을 확인했습니다.</span></label>
+          <div><Button variant="primary" disabled={!to || !sure || busy} onClick={transfer}>{busy ? '위임 중…' : '회장 권한 위임'}</Button></div>
+        </div>
+      </Card>
+    </div>
+  )
+}
+
 export function Admin() {
   const toast = useToast()
   const { user: self } = useAuth()
@@ -333,7 +385,9 @@ export function Admin() {
   const apps = useAsync(() => api.applications(), [])
   const src = useAsync(() => api.sources(), [])
   const nSign = signups.data?.length || 0
+  const leader = isLeader(self), top = isTop(self)
   const tabs = [['signups', `가입 승인${nSign ? ` (${nSign})` : ''}`], ['users', '사용자·등급'], ['alumni', '선배글 승인'], ['recruit', '입부 신청'], ['news', '뉴스 소스']]
+  if (top) tabs.push(['president', '회장 메뉴'])
   const changeRole = async (u, role) => {
     try { await api.setRole(u.id, role); toast(role === 'alumni' ? '졸업생으로 전환했습니다. 이용 가능한 기능을 지정하세요.' : '등급이 변경되었습니다'); users.reload(); if (role === 'alumni') setGrantFor({ ...u, role, grants: ['alumniWrite'] }) } catch (x) { toast(x.message, 'danger') }
   }
@@ -349,9 +403,10 @@ export function Admin() {
             <Button size="sm" variant="outline" onClick={async () => { try { await api.signupDecide(u.id, false); toast('거절했습니다'); signups.reload() } catch (x) { toast(x.message, 'danger'); signups.reload() } }}>거절</Button></td></tr>)}</Table>
         </> : <EmptyState icon="check" title="대기 중인 가입 신청이 없습니다">/signup 에서 신청하면 여기에 표시됩니다.</EmptyState>)}
         {tab === 'users' && users.data && <>
-          <p className="muted" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--s-4)' }}>부원 등급(신입부원·준회원·정회원)은 가입 학기로 자동 계산됩니다. 졸업생으로 전환한 계정은 아래에서 지정한 기능만 사용할 수 있습니다.</p>
-          <Table head={['이름', '아이디', '기수', '가입', '등급', '권한(역할)', '졸업생 권한']}>{users.data.map((u) => { const g = gradeOf(u); return <tr key={u.id}><td><span className="row" style={{ gap: 'var(--s-2)' }}><Avatar userId={u.id} name={u.name} photo={u.photo || null} />{u.name}</span></td><td className="mono">{u.username}</td><td>{u.gen}기</td><td className="muted">{semesterLabel(semesterIndex(u.joinedAt))}</td><td><Tag tone={g.tone || undefined}>{g.label}</Tag></td><td style={{ width: 140 }}><Select value={u.role} disabled={u.id === self.id} aria-label={`${u.name} 권한`} onChange={(e) => changeRole(u, e.target.value)}>{Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></td><td>{u.role === 'alumni' ? <Button size="sm" variant="outline" onClick={() => setGrantFor(u)}>권한 {u.grants?.length || 0}개</Button> : <span className="faint">-</span>}</td></tr> })}</Table>
+          <p className="muted" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--s-4)' }}>부원 등급(신입부원·준회원·정회원)은 가입 학기로 자동 계산됩니다. 운영진 권한 부여·회수는 회장·부회장만 할 수 있습니다. 졸업생으로 전환한 계정은 아래에서 지정한 기능만 사용할 수 있습니다.</p>
+          <Table head={['이름', '아이디', '기수', '가입', '등급', '권한(역할)', '졸업생 권한']}>{users.data.map((u) => { const g = gradeOf(u); return <tr key={u.id}><td><span className="row" style={{ gap: 'var(--s-2)' }}><Avatar userId={u.id} name={u.name} photo={u.photo || null} />{u.name}</span></td><td className="mono">{u.username}</td><td>{u.gen}기</td><td className="muted">{semesterLabel(semesterIndex(u.joinedAt))}</td><td><Tag tone={g.tone || undefined}>{postLabel(u)}</Tag>{honorTags(u).map((h) => <Tag key={h}>{h}</Tag>)}</td><td style={{ width: 140 }}><Select value={u.role} disabled={u.id === self.id || u.post === 'president' || (u.post === 'vice' && !top) || (u.role === 'admin' && !leader)} title={u.post === 'president' ? '회장은 [회장 권한 위임]으로만 바뀝니다' : undefined} aria-label={`${u.name} 권한`} onChange={(e) => changeRole(u, e.target.value)}>{Object.entries(ROLE_LABEL).filter(([k]) => k !== 'admin' || leader || u.role === 'admin').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></td><td>{u.role === 'alumni' ? <Button size="sm" variant="outline" onClick={() => setGrantFor(u)}>권한 {u.grants?.length || 0}개</Button> : <span className="faint">-</span>}</td></tr> })}</Table>
         </>}
+        {tab === 'president' && top && users.data && <PresidentPanel users={users.data} self={self} onChanged={() => users.reload()} />}
         {grantFor && <GrantModal u={grantFor} onClose={() => setGrantFor(null)} onSaved={() => { setGrantFor(null); users.reload() }} />}
         {tab === 'alumni' && pend.data && (pend.data.length ? <Table head={['제목', '작성자', '작성일', '']}>{pend.data.map((a) => <tr key={a.id}><td><Link to={`${LMS_BASE}/alumni/${a.id}`}>{a.title}</Link></td><td>{a.author}</td><td>{fmtDate(a.createdAt)}</td><td className="row"><Button size="sm" variant="primary" onClick={async () => { await api.alumniApprove(a.id, 'approved'); toast('승인됨'); pend.reload() }}>승인</Button></td></tr>)}</Table> : <EmptyState icon="check" title="대기 중인 글이 없습니다" />)}
         {tab === 'recruit' && apps.data && (apps.data.length ? <Table head={['이름', '학번', '학과', '동기', '상태']}>{apps.data.map((a) => <tr key={a.id}><td>{a.name}</td><td className="mono">{a.studentNo}</td><td>{a.dept}</td><td className="muted">{a.motive.slice(0, 40)}</td><td style={{ width: 140 }}><Select value={a.status} onChange={async (e) => { await api.setApplication(a.id, e.target.value); apps.reload() }}><option value="received">접수</option><option value="pass">합격</option><option value="fail">불합격</option></Select></td></tr>)}</Table> : <EmptyState title="접수된 신청이 없습니다">/recruit 에서 신청하면 여기에 표시됩니다.</EmptyState>)}
