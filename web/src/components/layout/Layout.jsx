@@ -4,7 +4,7 @@ import { NAV_GROUPS, NAV_ITEMS, canAccess } from '../../config/nav.js'
 import { SOCIAL } from '../../config/site.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import { api } from '../../lib/api.js'
-import { Button, Icon } from '../ui/index.jsx'
+import { Avatar, Button, Icon } from '../ui/index.jsx'
 
 export const Logo = () => (
   <Link to="/" className="logo" aria-label="MJSEC 홈">
@@ -21,6 +21,7 @@ function useTheme() {
 }
 
 function NavGroup({ g, role, pathname }) {
+  const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const ref = useRef()
   const active = g.items.some((i) => pathname === i.path || pathname.startsWith(i.path + '/')) || (g.key === 'lms' && pathname.startsWith('/lms'))
@@ -36,7 +37,7 @@ function NavGroup({ g, role, pathname }) {
   return (
     <div className={`nav__item ${open ? 'is-open' : ''}`} ref={ref} onMouseEnter={() => !single && setOpen(true)} onMouseLeave={() => setOpen(false)}>
       {single ? (
-        <NavLink to={g.items[0].path} className={`nav__link ${active ? 'is-active' : ''}`}>{g.label}{!canAccess(g.items[0].access, role) && <span className="nav__lock"><Icon name="lock" size={12} /></span>}</NavLink>
+        <NavLink to={g.items[0].path} className={`nav__link ${active ? 'is-active' : ''}`}>{g.label}{!canAccess(g.items[0].access, role, user?.grants, g.items[0].key) && <span className="nav__lock"><Icon name="lock" size={12} /></span>}</NavLink>
       ) : (
         <>
           <Link to={g.path} className={`nav__link ${active ? 'is-active' : ''}`} aria-haspopup="true" aria-expanded={open} onFocus={() => setOpen(true)}>
@@ -46,7 +47,7 @@ function NavGroup({ g, role, pathname }) {
             <div className="nav__panel">
               {g.items.map((i) => (
                 <Link key={i.key} to={i.path} role="menuitem" className="nav__sub" onClick={() => setOpen(false)}>
-                  <span className="nav__sub-t">{i.label}{!canAccess(i.access, role) && <span className="nav__lock"><Icon name="lock" size={12} /></span>}</span>
+                  <span className="nav__sub-t">{i.label}{!canAccess(i.access, role, user?.grants, i.key) && <span className="nav__lock"><Icon name="lock" size={12} /></span>}</span>
                   <span className="nav__sub-d">{i.desc}</span>
                 </Link>
               ))}
@@ -80,10 +81,10 @@ export function GlobalNav() {
             {user ? (
               <>
                 {role === 'admin' && <Button variant="ghost" size="sm" to="/admin" className="hide-m">관리</Button>}
-                <Link to="/me" className="userchip hide-m"><span className="avatar">{user.name[0]}</span>{user.name}</Link>
+                <Link to="/me" className="userchip hide-m"><Avatar userId={user.id} name={user.name} photo={user.photo || null} />{user.name}</Link>
                 <Button variant="ghost" size="sm" className="hide-m" onClick={async () => { await logout(); nav('/') }}>로그아웃</Button>
               </>
-            ) : <Button variant="outline" size="sm" to="/login" className="hide-m">로그인</Button>}
+            ) : <><Button variant="ghost" size="sm" to="/signup" className="hide-m">회원가입</Button><Button variant="outline" size="sm" to="/login" className="hide-m">로그인</Button></>}
             <button className="icon-btn nav__burger" onClick={() => setOpen(!open)} aria-label="메뉴" aria-expanded={open}><Icon name={open ? 'x' : 'menu'} size={22} /></button>
           </div>
         </div>
@@ -93,14 +94,14 @@ export function GlobalNav() {
           {groups.map((g) => (
             <section key={g.key}>
               <h4 className="drawer__h">{g.label}</h4>
-              {g.items.map((i) => <NavLink key={i.key} to={i.path} className={({ isActive }) => (isActive ? 'is-active' : '')}>{i.label}{!canAccess(i.access, role) && <Icon name="lock" size={16} />}</NavLink>)}
+              {g.items.map((i) => <NavLink key={i.key} to={i.path} className={({ isActive }) => (isActive ? 'is-active' : '')}>{i.label}{!canAccess(i.access, role, user?.grants, i.key) && <Icon name="lock" size={16} />}</NavLink>)}
             </section>
           ))}
           {user ? (<>
             <NavLink to="/me">내 정보</NavLink>
             {role === 'admin' && <NavLink to="/admin">관리</NavLink>}
             <Button onClick={async () => { await logout(); nav('/') }}>로그아웃</Button>
-          </>) : <Button variant="primary" to="/login">로그인</Button>}
+          </>) : <><Button variant="primary" to="/login">로그인</Button><Button to="/signup">회원가입</Button></>}
         </div>
       )}
     </>

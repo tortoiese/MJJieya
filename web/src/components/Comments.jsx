@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../auth/AuthContext.jsx'
-import { Button, Icon, Tag, Textarea, useAsync, useToast } from './ui/index.jsx'
+import { Avatar, Button, Icon, Tag, Textarea, useAsync, useToast } from './ui/index.jsx'
 
 const ROLE = { admin: ['운영진', 'accent'], alumni: ['졸업생', 'info'], member: null }
 
@@ -46,7 +46,7 @@ export default function Comments({ target, onChange, compact, canModerate }) {
             const mine = user?.id === c.userId
             return (
               <li key={c.id} className="cmt__item">
-                <span className="avatar">{c.author[0]}</span>
+                <Avatar userId={c.userId} name={c.author} />
                 <div className="cmt__main">
                   <div className="cmt__meta">
                     <b>{c.author}</b>{r && <Tag tone={r[1]}>{r[0]}</Tag>}<time>{timeAgo(c.createdAt)}</time>

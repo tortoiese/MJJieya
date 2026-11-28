@@ -386,3 +386,14 @@ label.chk__row:hover { background: var(--surface-2); }
 
 /* ===== footer external links ===== */
 .footer__ext { display: inline-flex; align-items: center; gap: 8px; }
+
+/* 회원가입 / 프로필 사진 / 등급 */
+.auth__card--wide { width: min(560px, 100%); }
+.gradeflow { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-2); margin: 0 0 var(--s-5); padding: 0; }
+.gradeflow li { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-xs); color: var(--text-muted); }
+.avatar--img { object-fit: cover; background: var(--surface-2); flex: none; }
+.me-photo { display: flex; flex-direction: column; align-items: flex-start; flex: none; }
+.me-photo .avatar { font-size: 36px; }
+@media (max-width: 520px) { .gradeflow { grid-template-columns: 1fr; } }
+
+.signup-done { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--success-soft); color: var(--success); margin-bottom: var(--s-4); }

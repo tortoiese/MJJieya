@@ -40,8 +40,8 @@ function Hl({ text, q }) {
 }
 
 export function WikiHome() {
-  const { role } = useAuth()
-  const canEdit = canAccess(WIKI_EDIT_ACCESS, role)
+  const { role, user } = useAuth()
+  const canEdit = canAccess(WIKI_EDIT_ACCESS, role, user?.grants, 'wikiEdit')
   const { loading, data } = useAsync(() => api.wikiTree(), [])
   const [q, setQ] = useState('')
   const gens = useMemo(() => (data?.generations || []).map((g) => ({ ...g, shown: q.trim() ? g.members.filter((m) => m.name.includes(q.trim())) : g.members })).filter((g) => g.shown.length), [data, q])
@@ -88,7 +88,7 @@ export function WikiHome() {
 export function WikiPage() {
   const path = useParams()['*']
   const { role, user } = useAuth()
-  const canEdit = canAccess(WIKI_EDIT_ACCESS, role)
+  const canEdit = canAccess(WIKI_EDIT_ACCESS, role, user?.grants, 'wikiEdit')
   const { loading, data: p } = useAsync(() => api.wikiGet(path), [path])
   const tree = useAsync(() => api.wikiTree(), [])
   const ref = useRef()

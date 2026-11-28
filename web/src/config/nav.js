@@ -29,7 +29,7 @@ export const NAV_GROUPS = [
 // 메뉴에는 안 나오지만 가드가 필요한 라우트
 export const HIDDEN_ROUTES = [
   { key: 'assignments', path: `${LMS_BASE}/study/:id/assignments`, access: 'member' },
-  { key: 'me', path: '/me', access: 'member' },
+  { key: 'me', path: '/me', access: 'user' },
   { key: 'admin', path: '/admin', access: 'admin' },
 ]
 
@@ -45,12 +45,18 @@ export const LEGACY_REDIRECTS = {
 // 위키: 열람은 public, 편집은 아래 등급
 export const WIKI_EDIT_ACCESS = 'member'
 
-export function canAccess(access, role = 'guest') {
+// grants/feature: 졸업생(alumni)은 운영진이 부여한 기능(grants)에 해당 feature 가 있을 때만 통과한다.
+//   user = 로그인만 하면 됨(내 정보 등) / member = 부원·운영진 + (부여받은) 졸업생 / alumniWrite = 운영진 + (부여받은) 졸업생
+export function canAccess(access, role = 'guest', grants = [], feature = null) {
+  const granted = role === 'alumni' && !!feature && Array.isArray(grants) && grants.includes(feature)
   switch (access) {
     case 'public': return true
-    case 'member': return role === 'member' || role === 'admin'
-    case 'alumniWrite': return role === 'alumni' || role === 'admin'
+    case 'user': return role !== 'guest'
+    case 'member': return role === 'member' || role === 'admin' || granted
+    case 'alumniWrite': return role === 'admin' || (role === 'alumni' && Array.isArray(grants) && grants.includes('alumniWrite'))
     case 'admin': return role === 'admin'
     default: return false
   }
 }
+// 사용자 객체 기반 헬퍼
+export const canUse = (user, access, feature) => canAccess(access, user?.role || 'guest', user?.grants, feature)

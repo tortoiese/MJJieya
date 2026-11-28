@@ -57,3 +57,16 @@ cd web && npm install && npm run dev   # http://127.0.0.1:5173
 - 입부 신청: `nav.js` 의 `guestOnly` 플래그 하나로 내비·드롭다운·모바일 메뉴·푸터를 제어하고, 랜딩/소개의 신청 버튼도 로그인하면 숨긴다. `/recruit` 경로 자체는 유지.
 - 명예의 전당: `/hall-of-fame/:id` 상세(샘플 데이터).
 - 외부 링크 설정: `web/src/config/site.js` (GitHub, Instagram). Discord 초대 링크는 공개된 곳에 없어 비워 두었고, 값을 채우면 푸터에 자동으로 나타난다.
+
+## 회원가입 · 회원 등급 · 프로필 사진 · 졸업생 권한
+- 회원가입 `/signup` → `api.signup`. 항상 role=member, `joinedAt=now`, 기수는 학년도 기준(`genOf`). 비밀번호는 `sha256(아이디:비밀번호)` 해시로 저장(데모 시드 계정만 평문 — mock 전용).
+- 등급(신입부원/준회원/정회원)은 `config/grade.js` 에서 `joinedAt` 으로 매번 계산한다. 데모 시드: 김명지=정회원, 정하늘=준회원, 오서준=신입부원.
+- 졸업생: 가입 불가. 운영진이 `/admin` 에서 기존 계정을 졸업생으로 전환(`setRole`)하고 `setGrants` 로 기능을 개별 부여. 권한 판정은 `canAccess(access, role, grants, feature)` 하나로 통일하고 라우트 가드·메뉴·mock API(`gate`)가 같은 함수를 쓴다. `me()` 는 세션 스냅샷 대신 저장소 최신값을 읽는다.
+- 프로필 사진: `lib/upload.js resizeProfilePhoto` (256px JPEG) → `api.updateProfile`, 표시는 `Avatar` 컴포넌트(사진 없으면 이름 첫 글자).
+- 부수 수정: 게시글 수정 시 작성자/운영진 검사 추가(기존에는 id 만 알면 수정 가능했음).
+
+## 가입 승인제 · 프로필 편집
+- `api.signup` 은 `role: 'pending'` 으로만 저장한다(자동 로그인 없음). `role` 이 member/alumni/admin 이 아니므로 모든 권한 판정·목록(`users()`, 초대 후보, 멘토 후보)에서 자연히 제외된다.
+- 운영진: `/admin → 가입 승인` (`pendingSignups`, `signupDecide`). 승인 시 `role=member`, `joinedAt=now`, `gen=genOf()`. 거절은 `role='rejected'`(로그인 불가, 같은 정보로 재신청 가능).
+- 로그인: 비밀번호가 맞을 때만 pending/rejected 안내(403)를 낸다 — 틀리면 401.
+- 프로필 편집: `updateProfile`(photo/dept/bio/github, 부분 수정), `changePassword`(현재 비밀번호 확인, 시드 평문 계정은 변경 시 해시로 전환). 이름 변경은 비대상.

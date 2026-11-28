@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import { photoOf } from '../../lib/api.js'
 
 export const Icon = ({ name, size = 18 }) => {
   const p = {
@@ -188,4 +189,12 @@ export function useAsync(fn, deps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick])
   return { ...state, reload: () => setTick((t) => t + 1) }
+}
+
+// 프로필 사진이 있으면 사진, 없으면 이름 첫 글자. userId 만 주면 저장된 사진을 찾아 쓴다.
+export function Avatar({ userId, name, photo, size, title, className = '' }) {
+  const src = photo === undefined ? photoOf(userId) : photo
+  const st = size ? { width: size, height: size, fontSize: Math.round(size * 0.4) } : undefined
+  if (src) return <img className={`avatar avatar--img ${className}`} src={src} alt="" title={title} style={st} />
+  return <span className={`avatar ${className}`} title={title} style={st}>{(name || '?')[0]}</span>
 }

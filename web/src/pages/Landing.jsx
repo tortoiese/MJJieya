@@ -61,9 +61,11 @@ function Locked({ title, next, children }) {
 
 export default function Landing() {
   const { role, user } = useAuth()
-  const member = canAccess('member', role) // LMS 콘텐츠(공지·선배의 한마디)는 부원에게만 노출
-  const notices = useAsync(() => (member ? api.boardList('notice', { size: 3 }) : Promise.resolve(null)), [member])
-  const alumni = useAsync(() => (member ? api.boardList('alumni', { size: 2 }) : Promise.resolve(null)), [member])
+  // LMS 콘텐츠(공지·선배의 한마디)는 부원(과 운영진이 열람 권한을 준 졸업생)에게만 노출
+  const canNotice = canAccess('member', role, user?.grants, 'notice')
+  const canAlumni = canAccess('member', role, user?.grants, 'alumni')
+  const notices = useAsync(() => (canNotice ? api.boardList('notice', { size: 3 }) : Promise.resolve(null)), [canNotice])
+  const alumni = useAsync(() => (canAlumni ? api.boardList('alumni', { size: 2 }) : Promise.resolve(null)), [canAlumni])
   return (
     <>
       <section className="hero">
@@ -96,9 +98,9 @@ export default function Landing() {
       <section className="section container" style={{ paddingTop: 0 }}>
         <div className="sec-head">
           <div><div className="eyebrow">Notice</div><h2>최근 공지</h2></div>
-          {member && <Button variant="ghost" size="sm" to={`${LMS_BASE}/notice`}>전체 보기 <Icon name="arrow" size={14} /></Button>}
+          {canNotice && <Button variant="ghost" size="sm" to={`${LMS_BASE}/notice`}>전체 보기 <Icon name="arrow" size={14} /></Button>}
         </div>
-        {!member ? <Locked title="공지사항은 부원 전용입니다" next={`${LMS_BASE}/notice`}>MJSEC 부원으로 로그인하면 동아리 소식과 일정을 볼 수 있어요.</Locked> : (
+        {!canNotice ? <Locked title="공지사항은 부원 전용입니다" next={`${LMS_BASE}/notice`}>MJSEC 부원으로 로그인하면 동아리 소식과 일정을 볼 수 있어요.</Locked> : (
           <Card className="card--flat" style={{ padding: 'var(--s-2) var(--s-4)' }}>
             {!notices.data ? <div className="stack" style={{ padding: 'var(--s-4)' }}><Skeleton h={22} /><Skeleton h={22} /><Skeleton h={22} /></div> : (
               <ul className="news-list">
@@ -116,9 +118,9 @@ export default function Landing() {
       <section className="section container" style={{ paddingTop: 0 }}>
         <div className="sec-head">
           <div><div className="eyebrow">Alumni</div><h2>선배의 한마디</h2><p>졸업생이 후배에게 전하는 진짜 이야기.</p></div>
-          {member && <Button variant="ghost" size="sm" to={`${LMS_BASE}/alumni`}>더 보기 <Icon name="arrow" size={14} /></Button>}
+          {canAlumni && <Button variant="ghost" size="sm" to={`${LMS_BASE}/alumni`}>더 보기 <Icon name="arrow" size={14} /></Button>}
         </div>
-        {!member ? <Locked title="선배의 한마디는 부원 전용입니다" next={`${LMS_BASE}/alumni`}>부원으로 로그인하면 졸업생 선배들의 진로 이야기를 읽을 수 있어요.</Locked> : (
+        {!canAlumni ? <Locked title="선배의 한마디는 부원 전용입니다" next={`${LMS_BASE}/alumni`}>부원으로 로그인하면 졸업생 선배들의 진로 이야기를 읽을 수 있어요.</Locked> : (
           <div className="grid grid--2">
             {(alumni.data?.items || []).map((a) => (
               <Card key={a.id} className="quote" to={`${LMS_BASE}/alumni/${a.id}`}>

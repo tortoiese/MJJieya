@@ -23,12 +23,13 @@ export const BOARDS = {
 const SIZE = 8
 
 export function BoardList({ cfg }) {
-  const { role } = useAuth()
+  const { role, user } = useAuth()
   const [page, setPage] = useState(1)
   const [q, setQ] = useState('')
   const [gen, setGen] = useState('')
   const { loading, data } = useAsync(() => api.boardList(cfg.key, { page, size: SIZE, q, filter: { gen } }), [cfg.key, page, q, gen])
-  const canWrite = role === cfg.writeRole || role === 'admin'
+  // 졸업생은 운영진이 'alumniWrite' 를 부여한 경우에만 작성 가능
+  const canWrite = role === 'admin' || (role === cfg.writeRole && (role !== 'alumni' || canAccess('alumniWrite', role, user?.grants)))
   return (
     <>
       <PageHead eyebrow={cfg.eyebrow} title={cfg.title} action={canWrite && <Button variant="primary" to={`${LMS_BASE}/${cfg.key}/new`}><Icon name="plus" size={16} />글쓰기</Button>}>{cfg.desc}</PageHead>
@@ -93,14 +94,14 @@ export function BoardDetail({ cfg }) {
 }
 
 export function BoardEditor({ cfg }) {
-  const { role } = useAuth()
+  const { role, user } = useAuth()
   const nav = useNavigate(); const toast = useToast()
   const [f, setF] = useState({ title: '', body: '', showOrg: true, showName: true, pinned: false, important: false, org: '' })
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   const submit = async (e) => {
     e.preventDefault(); setBusy(true)
-    try { await api.boardSave(cfg.key, f, cfg.writeRole); toast(cfg.approval ? '등록되었습니다. 운영진 승인 후 공개됩니다.' : '등록되었습니다.'); nav(canAccess('member', role) ? `${LMS_BASE}/${cfg.key}` : '/') }
+    try { await api.boardSave(cfg.key, f, cfg.writeRole); toast(cfg.approval ? '등록되었습니다. 운영진 승인 후 공개됩니다.' : '등록되었습니다.'); nav(canAccess('member', role, user?.grants, cfg.key) ? `${LMS_BASE}/${cfg.key}` : '/') }
     catch (err) { toast(err.message, 'danger') } finally { setBusy(false) }
   }
   return (

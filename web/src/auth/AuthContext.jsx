@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { api, session } from '../lib/api.js'
 import { canAccess } from '../config/nav.js'
@@ -9,16 +9,22 @@ export const useAuth = () => useContext(Ctx)
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => session.get())
   const login = useCallback(async (u, p) => { const s = await api.login(u, p); setUser(s); return s }, [])
+  const signup = useCallback((d) => api.signup(d), []) // 승인 대기 접수만 하고 로그인하지 않는다
   const logout = useCallback(async () => { await api.logout(); setUser(null) }, [])
-  const value = useMemo(() => ({ user, role: user?.role || 'guest', login, logout }), [user, login, logout])
+  // 프로필 수정 등 후 세션 사용자 갱신
+  const refresh = useCallback(async () => { const s = await api.refreshMe(); setUser(s); return s }, [])
+  // 운영진이 등급/권한을 바꿨을 수 있으니 앱 시작 시 한 번 동기화
+  useEffect(() => { if (session.get()) api.refreshMe().then(setUser).catch(() => {}) }, [])
+  const value = useMemo(() => ({ user, role: user?.role || 'guest', login, signup, logout, refresh }), [user, login, signup, logout, refresh])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
 // 라우트 가드. 비로그인 → /login?next=원래경로, 권한 부족 → /403
-export function Guard({ access, children }) {
+// feature: 졸업생은 운영진이 부여한 기능(grants)에 포함될 때만 통과
+export function Guard({ access, feature, children }) {
   const { role, user } = useAuth()
   const loc = useLocation()
-  if (canAccess(access, role)) return children
+  if (canAccess(access, role, user?.grants, feature)) return children
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
   return <Navigate to="/403" replace />
 }

@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthContext.jsx'
 import Comments from '../components/Comments.jsx'
 import { LMS_BASE } from '../config/nav.js'
 import { PERMS, PERM_ROWS, PROGRESS_STATUS, PROJECT_STATUS, ROLE_DESC, ROLE_LABEL, ROLE_TONE, can } from '../config/project.js'
-import { Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, Pagination, SearchBox, Select, Skeleton, Table, Tag, Textarea, fmtDate, timeAgo, useAsync, useToast } from '../components/ui/index.jsx'
+import { Avatar, Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, Pagination, SearchBox, Select, Skeleton, Table, Tag, Textarea, fmtDate, timeAgo, useAsync, useToast } from '../components/ui/index.jsx'
 
 const P = `${LMS_BASE}/project`
 const ORDER = { PM: 0, PL: 1, MEMBER: 2 }
@@ -22,7 +22,7 @@ function AvatarStack({ members, max = 4 }) {
   const list = [...members].sort((a, b) => ORDER[a.role] - ORDER[b.role])
   return (
     <span className="avatars" aria-label={`팀원 ${members.length}명`}>
-      {list.slice(0, max).map((m) => <span key={m.key} className="avatar" title={`${m.name} · ${ROLE_LABEL[m.role]}`}>{m.name[0]}</span>)}
+      {list.slice(0, max).map((m) => <Avatar key={m.key} userId={m.userId} name={m.name} title={`${m.name} · ${ROLE_LABEL[m.role]}`} />)}
       {list.length > max && <span className="avatar avatar--more">+{list.length - max}</span>}
     </span>
   )
@@ -558,7 +558,7 @@ export function ProjectDetail() {
         <div className="pj-top">
           <div className="pj-team" aria-label="팀 멤버">
             <span className="pj-team__label">TEAM</span>
-            <ul>{team.map((m) => <li key={m.key} className="pj-team__m" title={`${m.name} · ${ROLE_LABEL[m.role]}`}><span className="avatar">{m.name[0]}</span><span className="pj-team__n">{m.name}</span><RoleTag role={m.role} /></li>)}</ul>
+            <ul>{team.map((m) => <li key={m.key} className="pj-team__m" title={`${m.name} · ${ROLE_LABEL[m.role]}`}><Avatar userId={m.userId} name={m.name} /><span className="pj-team__n">{m.name}</span><RoleTag role={m.role} /></li>)}</ul>
           </div>
           <div className="pj-top__right">
             {p.repoUrl ? <RepoLink url={p.repoUrl} /> : allow('editInfo') && <button type="button" className="repo-link repo-link--empty" onClick={() => setModal('edit')}><Icon name="github" size={18} /><span>GitHub 저장소 연결</span></button>}
@@ -630,7 +630,7 @@ export function ProjectDetail() {
           <div className="stack">
             <div className="grid grid--3">{team.map((m) => (
               <Card key={m.key} className="member-card">
-                <div className="row"><span className="avatar" style={{ width: 40, height: 40 }}>{m.name[0]}</span><div style={{ flex: 1, minWidth: 0 }}><b>{m.name}</b>{m.userId === user.id && <span className="faint"> (나)</span>}<div><RoleTag role={m.role} /></div></div></div>
+                <div className="row"><Avatar userId={m.userId} name={m.name} size={40} /><div style={{ flex: 1, minWidth: 0 }}><b>{m.name}</b>{m.userId === user.id && <span className="faint"> (나)</span>}<div><RoleTag role={m.role} /></div></div></div>
                 {(allow('setRoles') || allow('removeMember')) && (
                   <div className="row" style={{ marginTop: 'var(--s-3)' }}>
                     {allow('setRoles') && <Select value={m.role} aria-label={`${m.name} 역할`} onChange={(e) => run(() => api.projectSetRole(id, m.key, e.target.value), '역할을 변경했습니다')} style={{ height: 36 }}>
@@ -651,7 +651,7 @@ export function ProjectDetail() {
             {!apps.data ? <Skeleton h={120} /> : !apps.data.length ? <EmptyState icon="inbox" title="받은 지원서가 없습니다">모집을 열어 두면 지원서가 여기에 도착해요.</EmptyState>
               : apps.data.map((a) => (
                 <Card key={a.id} className="stack" style={{ gap: 'var(--s-3)' }}>
-                  <div className="row row--between row--wrap"><div className="row"><span className="avatar">{a.name[0]}</span><b>{a.name}</b>{a.position && <Tag tone="accent">{a.position}</Tag>}<span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{timeAgo(a.createdAt)}</span></div>
+                  <div className="row row--between row--wrap"><div className="row"><Avatar userId={a.userId} name={a.name} /><b>{a.name}</b>{a.position && <Tag tone="accent">{a.position}</Tag>}<span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{timeAgo(a.createdAt)}</span></div>
                     {a.status === 'pending' ? <div className="row"><Button size="sm" variant="primary" disabled={full} onClick={() => run(() => api.projectDecide(a.id, 'accepted'), '팀원으로 받았습니다')}>수락</Button><Button size="sm" variant="ghost" onClick={() => run(() => api.projectDecide(a.id, 'rejected'), '거절했습니다')}>거절</Button></div>
                       : <Tag tone={a.status === 'accepted' ? 'success' : 'danger'}>{a.status === 'accepted' ? '수락됨' : '거절됨'}</Tag>}</div>
                   <p className="muted" style={{ fontSize: 'var(--fs-sm)', whiteSpace: 'pre-wrap' }}>{a.message}</p>

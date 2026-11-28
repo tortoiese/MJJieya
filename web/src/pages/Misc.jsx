@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { LMS_BASE } from '../config/nav.js'
-import { Button, Card, EmptyState, Field, Icon, Input, Markdown, PageHead, Select, Skeleton, Table, Tag, Textarea, fmtDate, useAsync, useToast } from '../components/ui/index.jsx'
+import { ALUMNI_FEATURES, GRADES, gradeOf, nextGrade, semesterLabel, semesterIndex } from '../config/grade.js'
+import { resizeProfilePhoto } from '../lib/upload.js'
+import { Avatar, Button, Card, EmptyState, Modal, Field, Icon, Input, Markdown, PageHead, Select, Skeleton, Table, Tag, Textarea, fmtDate, useAsync, useToast } from '../components/ui/index.jsx'
 
 export function About() {
   const { user } = useAuth()
@@ -128,42 +130,229 @@ export function Login() {
           {err && <div className="alert alert--danger" role="alert">{err}</div>}
           <Button variant="primary" size="lg" block type="submit" disabled={busy}>{busy ? '확인 중…' : '로그인'}</Button>
         </form>
+        <p className="muted" style={{ marginTop: 'var(--s-4)', fontSize: 'var(--fs-sm)' }}>아직 계정이 없나요? <Link to={next ? `/signup?next=${encodeURIComponent(safe)}` : '/signup'}>회원가입</Link></p>
         <div className="demo"><div style={{ marginBottom: 4 }}>로컬 데모 계정 (클릭하면 입력)</div>
-          {[['admin', 'admin1234'], ['member', 'member1234'], ['member2', 'member1234'], ['member3', 'member1234'], ['alumni', 'alumni1234']].map(([a, b]) => <div key={a}><button type="button" onClick={() => { setU(a); setP(b) }}>{a} / {b}</button></div>)}</div>
+          {[['admin', 'admin1234', '운영진'], ['member', 'member1234', '정회원'], ['member2', 'member1234', '준회원'], ['member3', 'member1234', '신입부원'], ['alumni', 'alumni1234', '졸업생 · 부여된 권한만']].map(([a, b, c]) => <div key={a}><button type="button" onClick={() => { setU(a); setP(b) }}>{a} / {b}</button> <span className="faint">· {c}</span></div>)}</div>
       </Card>
     </div>
   )
 }
 
+export function Signup() {
+  const { signup } = useAuth()
+  const [sp] = useSearchParams()
+  const nav = useNavigate()
+  const [done, setDone] = useState(false)
+  const [f, setF] = useState({ name: '', studentNo: '', username: '', password: '', password2: '', consent: false, website: '' })
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
+  const next = sp.get('next')
+  const safe = next && next.startsWith('/') && !next.startsWith('//') ? next : '/' // open redirect 방지
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+  const submit = async (e) => {
+    e.preventDefault(); setErr('')
+    if (f.password !== f.password2) return setErr('비밀번호 확인이 일치하지 않습니다.')
+    setBusy(true)
+    try { await signup(f); setDone(true) } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  if (done) {
+    return (
+      <div className="auth"><Card className="auth__card">
+        <div className="signup-done"><Icon name="check" size={28} /></div>
+        <h1>가입 신청이 접수되었습니다</h1>
+        <p className="muted" style={{ marginBottom: 'var(--s-5)' }}>운영진이 승인하면 로그인할 수 있습니다. 승인된 학기부터 <b>신입부원</b>으로 시작합니다. 승인 전에는 로그인이 되지 않아요.</p>
+        <Button variant="primary" block to="/">홈으로</Button>
+      </Card></div>
+    )
+  }
+  return (
+    <div className="auth">
+      <Card className="auth__card auth__card--wide">
+        <h1>회원가입</h1>
+        <p className="muted" style={{ marginBottom: 'var(--s-4)' }}>가입 신청 후 <b>운영진이 승인</b>하면 로그인할 수 있습니다. 승인된 학기부터 <b>신입부원</b>으로 시작하고, 학기가 지날수록 등급이 올라갑니다.</p>
+        <ul className="gradeflow" aria-label="등급 안내">
+          <li><Tag tone="warning">신입부원</Tag><span>가입한 학기</span></li>
+          <li><Tag tone="info">준회원</Tag><span>다음 학기</span></li>
+          <li><Tag tone="success">정회원</Tag><span>그다음 학기부터</span></li>
+        </ul>
+        <form className="stack" onSubmit={submit}>
+          <div className="grid grid--2">
+            <Field label="이름"><Input autoFocus required maxLength={20} autoComplete="name" value={f.name} onChange={set('name')} /></Field>
+            <Field label="학번" hint="숫자 8자리"><Input required inputMode="numeric" maxLength={8} placeholder="60221234" value={f.studentNo} onChange={set('studentNo')} /></Field>
+          </div>
+          <Field label="아이디" hint="영문 소문자로 시작, 4~20자 (소문자·숫자·_)"><Input required maxLength={20} autoComplete="username" value={f.username} onChange={set('username')} /></Field>
+          <div className="grid grid--2">
+            <Field label="비밀번호" hint="영문+숫자 8자 이상"><Input type="password" required minLength={8} maxLength={64} autoComplete="new-password" value={f.password} onChange={set('password')} /></Field>
+            <Field label="비밀번호 확인"><Input type="password" required autoComplete="new-password" value={f.password2} onChange={set('password2')} /></Field>
+          </div>
+          <div className="hp" aria-hidden="true"><label>웹사이트<input tabIndex={-1} autoComplete="off" value={f.website} onChange={set('website')} /></label></div>
+          <label className="check"><input type="checkbox" required checked={f.consent} onChange={set('consent')} /><span>[필수] 개인정보 수집·이용에 동의합니다. 수집 항목: 이름·학번·아이디·프로필 사진(선택) / 목적: 회원 식별·등급 산정 / 보관: 탈퇴 시까지</span></label>
+          {err && <div className="alert alert--danger" role="alert">{err}</div>}
+          <Button variant="primary" size="lg" block type="submit" disabled={busy}>{busy ? '신청 중…' : '가입 신청하기'}</Button>
+        </form>
+        <p className="muted" style={{ marginTop: 'var(--s-4)', fontSize: 'var(--fs-sm)' }}>이미 계정이 있나요? <Link to="/login">로그인</Link></p>
+      </Card>
+    </div>
+  )
+}
+
+function ProfileForm({ user, refresh }) {
+  const toast = useToast()
+  const [f, setF] = useState({ dept: user.dept || '', bio: user.bio || '', github: user.github ? user.github.replace('https://github.com/', '') : '' })
+  const [busy, setBusy] = useState(false)
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true)
+    try { await api.updateProfile(f); await refresh(); toast('프로필을 저장했습니다') } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) }
+  }
+  return (
+    <Card>
+      <h3 style={{ marginBottom: 'var(--s-4)' }}>프로필 편집</h3>
+      <form className="stack" onSubmit={save}>
+        <div className="grid grid--2">
+          <Field label="이름" hint="이름·학번 변경은 운영진에게 요청하세요"><Input value={user.name} disabled readOnly /></Field>
+          <Field label="학과"><Input maxLength={30} value={f.dept} onChange={set('dept')} placeholder="예: 정보보호학과" /></Field>
+        </div>
+        <Field label="한줄소개" hint={`${f.bio.length}/100`}><Input maxLength={100} value={f.bio} onChange={set('bio')} placeholder="관심 분야나 하고 싶은 말" /></Field>
+        <Field label="GitHub" hint="아이디만 입력해도 됩니다"><Input maxLength={60} value={f.github} onChange={set('github')} placeholder="github-id" autoComplete="off" /></Field>
+        <div><Button variant="primary" type="submit" disabled={busy}>{busy ? '저장 중…' : '저장'}</Button></div>
+      </form>
+    </Card>
+  )
+}
+
+function PasswordForm() {
+  const toast = useToast()
+  const [f, setF] = useState({ current: '', next: '', next2: '' })
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('')
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const save = async (e) => {
+    e.preventDefault(); setErr('')
+    if (f.next !== f.next2) return setErr('새 비밀번호 확인이 일치하지 않습니다.')
+    setBusy(true)
+    try { await api.changePassword({ current: f.current, next: f.next }); setF({ current: '', next: '', next2: '' }); toast('비밀번호를 변경했습니다') } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  return (
+    <Card>
+      <h3 style={{ marginBottom: 'var(--s-4)' }}>비밀번호 변경</h3>
+      <form className="stack" onSubmit={save}>
+        <Field label="현재 비밀번호"><Input type="password" required autoComplete="current-password" value={f.current} onChange={set('current')} /></Field>
+        <div className="grid grid--2">
+          <Field label="새 비밀번호" hint="영문+숫자 8자 이상"><Input type="password" required minLength={8} maxLength={64} autoComplete="new-password" value={f.next} onChange={set('next')} /></Field>
+          <Field label="새 비밀번호 확인"><Input type="password" required autoComplete="new-password" value={f.next2} onChange={set('next2')} /></Field>
+        </div>
+        {err && <div className="alert alert--danger" role="alert">{err}</div>}
+        <div><Button type="submit" disabled={busy}>{busy ? '변경 중…' : '비밀번호 변경'}</Button></div>
+      </form>
+    </Card>
+  )
+}
+
 export function Me() {
-  const { user } = useAuth()
-  const roleName = { admin: '운영진', member: '현역 부원', alumni: '졸업생' }[user.role]
+  const { user, refresh } = useAuth()
+  const toast = useToast()
+  const fileRef = useRef()
+  const [busy, setBusy] = useState(false)
+  const g = gradeOf(user)
+  const nx = nextGrade(user)
+  const isAlumni = user.role === 'alumni'
+  const granted = ALUMNI_FEATURES.filter((x) => user.grants?.includes(x.key))
+  const pick = async (e) => {
+    const file = e.target.files?.[0]; e.target.value = ''
+    if (!file) return
+    setBusy(true)
+    try { const data = await resizeProfilePhoto(file); await api.updateProfile({ photo: data }); await refresh(); toast('프로필 사진이 변경되었습니다') } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) }
+  }
+  const remove = async () => { setBusy(true); try { await api.updateProfile({ photo: null }); await refresh(); toast('프로필 사진을 삭제했습니다') } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) } }
   return (
     <>
       <PageHead eyebrow="My page" title="내 정보" />
       <div className="container section stack" style={{ maxWidth: 640 }}>
-        <Card className="row" style={{ gap: 'var(--s-5)' }}><span className="avatar" style={{ width: 64, height: 64, fontSize: 24 }}>{user.name[0]}</span>
-          <div><h2 style={{ fontSize: 'var(--fs-xl)' }}>{user.name}</h2><div className="row" style={{ marginTop: 6 }}><Tag tone="accent">{roleName}</Tag><Tag>{user.gen}기</Tag><span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{user.studentNo}</span></div></div></Card>
-        <div className="grid grid--2"><Card to={`${LMS_BASE}/study`}><h3>내 스터디</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>참여 중인 스터디와 과제 현황</p></Card><Card to={`${LMS_BASE}/library`}><h3>자료실</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>학습 자료 둘러보기</p></Card></div>
+        <Card className="row" style={{ gap: 'var(--s-5)', alignItems: 'flex-start' }}>
+          <div className="me-photo">
+            <Avatar userId={user.id} name={user.name} photo={user.photo || null} size={96} />
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={pick} />
+            <div className="row" style={{ gap: 'var(--s-2)', marginTop: 'var(--s-3)' }}>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => fileRef.current?.click()}>{user.photo ? '사진 변경' : '사진 올리기'}</Button>
+              {user.photo && <Button size="sm" variant="ghost" disabled={busy} onClick={remove}>삭제</Button>}
+            </div>
+            <div className="faint" style={{ fontSize: 'var(--fs-xs)', marginTop: 4 }}>JPG·PNG·WEBP, 5MB 이하</div>
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2 style={{ fontSize: 'var(--fs-xl)' }}>{user.name}</h2>
+            <div className="row" style={{ marginTop: 6 }}><Tag tone={g.tone || undefined}>{g.label}</Tag><Tag>{user.gen}기</Tag><span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{user.studentNo}</span></div>
+            {(user.dept || user.bio || user.github) && <div style={{ marginTop: 'var(--s-3)', fontSize: 'var(--fs-sm)' }}>
+              {user.dept && <div className="muted">{user.dept}</div>}
+              {user.bio && <div>{user.bio}</div>}
+              {user.github && <a href={user.github} target="_blank" rel="noopener noreferrer" className="row" style={{ gap: 6, marginTop: 4 }}><Icon name="github" size={14} />{user.github.replace('https://github.com/', '')}</a>}
+            </div>}
+            <p className="muted" style={{ marginTop: 'var(--s-3)', fontSize: 'var(--fs-sm)' }}>
+              {user.role === 'member' && <>가입 {semesterLabel(semesterIndex(user.joinedAt))} · 현재 {g.semester}번째 학기입니다.{nx ? ` ${nx.at}부터 ${nx.label}이 됩니다.` : ''}</>}
+              {user.role === 'admin' && '운영진 계정은 가입 학기와 관계없이 별도 등급입니다.'}
+              {isAlumni && '졸업생 계정은 운영진이 부여한 기능만 사용할 수 있습니다.'}
+            </p>
+          </div>
+        </Card>
+        <ProfileForm user={user} refresh={refresh} />
+        <PasswordForm />
+        {isAlumni && (
+          <Card>
+            <h3 style={{ marginBottom: 'var(--s-3)' }}>부여된 권한</h3>
+            {granted.length ? <div className="row row--wrap" style={{ gap: 'var(--s-2)' }}>{granted.map((x) => <Tag key={x.key} tone="accent">{x.label}</Tag>)}</div> : <p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>부여된 권한이 없습니다. 필요하면 운영진에게 요청하세요.</p>}
+          </Card>
+        )}
+        {!isAlumni && <div className="grid grid--2"><Card to={`${LMS_BASE}/study`}><h3>내 스터디</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>참여 중인 스터디와 과제 현황</p></Card><Card to={`${LMS_BASE}/library`}><h3>자료실</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>학습 자료 둘러보기</p></Card></div>}
       </div>
     </>
   )
 }
 
+const ROLE_LABEL = { member: '부원', alumni: '졸업생', admin: '운영진' }
+
+function GrantModal({ u, onClose, onSaved }) {
+  const toast = useToast()
+  const [sel, setSel] = useState(new Set(u.grants || []))
+  const [busy, setBusy] = useState(false)
+  const flip = (k) => { const n = new Set(sel); n.has(k) ? n.delete(k) : n.add(k); setSel(n) }
+  const save = async () => { setBusy(true); try { await api.setGrants(u.id, [...sel]); toast('졸업생 권한을 저장했습니다'); onSaved() } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) } }
+  return (
+    <Modal title={`${u.name} 졸업생 권한`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>취소</Button><Button variant="primary" disabled={busy} onClick={save}>저장</Button></>}>
+      <p className="muted" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--s-4)' }}>체크한 기능만 사용할 수 있습니다. 체크하지 않은 기능은 접근이 차단됩니다.</p>
+      <div className="stack" style={{ gap: 'var(--s-3)' }}>{ALUMNI_FEATURES.map((x) => <label key={x.key} className="check"><input type="checkbox" checked={sel.has(x.key)} onChange={() => flip(x.key)} /><span>{x.label}</span></label>)}</div>
+    </Modal>
+  )
+}
+
 export function Admin() {
   const toast = useToast()
-  const [tab, setTab] = useState('users')
+  const { user: self } = useAuth()
+  const [tab, setTab] = useState('signups')
+  const [grantFor, setGrantFor] = useState(null)
   const users = useAsync(() => api.users(), [])
+  const signups = useAsync(() => api.pendingSignups(), [])
   const pend = useAsync(() => api.pendingAlumni(), [])
   const apps = useAsync(() => api.applications(), [])
   const src = useAsync(() => api.sources(), [])
-  const tabs = [['users', '사용자·역할'], ['alumni', '선배글 승인'], ['recruit', '입부 신청'], ['news', '뉴스 소스']]
+  const nSign = signups.data?.length || 0
+  const tabs = [['signups', `가입 승인${nSign ? ` (${nSign})` : ''}`], ['users', '사용자·등급'], ['alumni', '선배글 승인'], ['recruit', '입부 신청'], ['news', '뉴스 소스']]
+  const changeRole = async (u, role) => {
+    try { await api.setRole(u.id, role); toast(role === 'alumni' ? '졸업생으로 전환했습니다. 이용 가능한 기능을 지정하세요.' : '등급이 변경되었습니다'); users.reload(); if (role === 'alumni') setGrantFor({ ...u, role, grants: ['alumniWrite'] }) } catch (x) { toast(x.message, 'danger') }
+  }
   return (
     <>
       <PageHead eyebrow="Admin" title="운영진 관리" />
       <div className="container section--tight" style={{ paddingTop: 'var(--s-5)' }}>
         <div className="tabs" role="tablist" style={{ marginBottom: 'var(--s-5)' }}>{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {tab === 'users' && users.data && <Table head={['이름', '아이디', '기수', '역할']}>{users.data.map((u) => <tr key={u.id}><td>{u.name}</td><td className="mono">{u.username}</td><td>{u.gen}기</td><td style={{ width: 160 }}><Select value={u.role} onChange={async (e) => { await api.setRole(u.id, e.target.value); toast('역할이 변경되었습니다'); users.reload() }}><option value="member">member</option><option value="alumni">alumni</option><option value="admin">admin</option></Select></td></tr>)}</Table>}
+        {tab === 'signups' && signups.data && (signups.data.length ? <>
+          <p className="muted" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--s-4)' }}>승인하면 부원이 되고, 승인한 학기가 가입 학기(신입부원)로 기록됩니다. 거절한 신청은 같은 정보로 다시 신청할 수 있습니다.</p>
+          <Table head={['이름', '학번', '아이디', '신청일', '']}>{signups.data.map((u) => <tr key={u.id}><td>{u.name}</td><td className="mono">{u.studentNo}</td><td className="mono">{u.username}</td><td className="muted">{fmtDate(u.requestedAt)}</td><td className="row" style={{ gap: 'var(--s-2)' }}>
+            <Button size="sm" variant="primary" onClick={async () => { try { await api.signupDecide(u.id, true); toast(`${u.name} 님을 승인했습니다`); signups.reload(); users.reload() } catch (x) { toast(x.message, 'danger'); signups.reload() } }}>승인</Button>
+            <Button size="sm" variant="outline" onClick={async () => { try { await api.signupDecide(u.id, false); toast('거절했습니다'); signups.reload() } catch (x) { toast(x.message, 'danger'); signups.reload() } }}>거절</Button></td></tr>)}</Table>
+        </> : <EmptyState icon="check" title="대기 중인 가입 신청이 없습니다">/signup 에서 신청하면 여기에 표시됩니다.</EmptyState>)}
+        {tab === 'users' && users.data && <>
+          <p className="muted" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--s-4)' }}>부원 등급(신입부원·준회원·정회원)은 가입 학기로 자동 계산됩니다. 졸업생으로 전환한 계정은 아래에서 지정한 기능만 사용할 수 있습니다.</p>
+          <Table head={['이름', '아이디', '기수', '가입', '등급', '권한(역할)', '졸업생 권한']}>{users.data.map((u) => { const g = gradeOf(u); return <tr key={u.id}><td><span className="row" style={{ gap: 'var(--s-2)' }}><Avatar userId={u.id} name={u.name} photo={u.photo || null} />{u.name}</span></td><td className="mono">{u.username}</td><td>{u.gen}기</td><td className="muted">{semesterLabel(semesterIndex(u.joinedAt))}</td><td><Tag tone={g.tone || undefined}>{g.label}</Tag></td><td style={{ width: 140 }}><Select value={u.role} disabled={u.id === self.id} aria-label={`${u.name} 권한`} onChange={(e) => changeRole(u, e.target.value)}>{Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></td><td>{u.role === 'alumni' ? <Button size="sm" variant="outline" onClick={() => setGrantFor(u)}>권한 {u.grants?.length || 0}개</Button> : <span className="faint">-</span>}</td></tr> })}</Table>
+        </>}
+        {grantFor && <GrantModal u={grantFor} onClose={() => setGrantFor(null)} onSaved={() => { setGrantFor(null); users.reload() }} />}
         {tab === 'alumni' && pend.data && (pend.data.length ? <Table head={['제목', '작성자', '작성일', '']}>{pend.data.map((a) => <tr key={a.id}><td><Link to={`${LMS_BASE}/alumni/${a.id}`}>{a.title}</Link></td><td>{a.author}</td><td>{fmtDate(a.createdAt)}</td><td className="row"><Button size="sm" variant="primary" onClick={async () => { await api.alumniApprove(a.id, 'approved'); toast('승인됨'); pend.reload() }}>승인</Button></td></tr>)}</Table> : <EmptyState icon="check" title="대기 중인 글이 없습니다" />)}
         {tab === 'recruit' && apps.data && (apps.data.length ? <Table head={['이름', '학번', '학과', '동기', '상태']}>{apps.data.map((a) => <tr key={a.id}><td>{a.name}</td><td className="mono">{a.studentNo}</td><td>{a.dept}</td><td className="muted">{a.motive.slice(0, 40)}</td><td style={{ width: 140 }}><Select value={a.status} onChange={async (e) => { await api.setApplication(a.id, e.target.value); apps.reload() }}><option value="received">접수</option><option value="pass">합격</option><option value="fail">불합격</option></Select></td></tr>)}</Table> : <EmptyState title="접수된 신청이 없습니다">/recruit 에서 신청하면 여기에 표시됩니다.</EmptyState>)}
         {tab === 'news' && src.data && <div className="stack" style={{ maxWidth: 520 }}>{src.data.map((s) => <Card key={s.key} className="row row--between"><span>{s.name}</span><Button size="sm" variant={s.on ? 'primary' : 'outline'} onClick={async () => { await api.toggleSource(s.key); src.reload(); toast('저장됨 — 새로고침하면 뉴스바에 반영됩니다') }}>{s.on ? 'ON' : 'OFF'}</Button></Card>)}</div>}

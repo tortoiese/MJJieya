@@ -5,6 +5,7 @@
 import { canAccess } from '../config/nav.js'
 import { PROGRESS_STATUS, can, currentWeek } from '../config/project.js'
 import { canStudy } from '../config/study.js'
+import { ALUMNI_DEFAULT_GRANTS, cleanGrants, genOf } from '../config/grade.js'
 import { WG_CATEGORIES, WG_DIFFICULTY, WG_MAX_FILES, WG_MAX_LINKS, WG_POINTS, WG_RATE } from '../config/wargame.js'
 import { ALLOWED as UPLOAD_ALLOWED, MAX as UPLOAD_MAX, safeHttpUrl } from './upload.js'
 
@@ -94,6 +95,9 @@ function load() {
   }
   if (!db.comments) db.comments = seedComments()
   for (const u of EXTRA_USERS) if (!db.users.some((x) => x.id === u.id)) db.users.push(u)
+  // 가입 학기(등급 산정용) 마이그레이션: 데모 계정은 학기별 등급이 골고루 보이도록 고정, 그 외는 오늘로
+  db.users.forEach((u) => { if (!u.joinedAt) u.joinedAt = SEED_JOINED[u.id] || now() })
+  db.users.forEach((u) => { if (u.role === 'alumni' && !Array.isArray(u.grants)) u.grants = [...ALUMNI_DEFAULT_GRANTS] })
   if (!db.projects) Object.assign(db, seedProjects())
   // 기존 저장 데이터 보강(마이그레이션): 프로젝트 저장소, 보고서 요약/체크리스트, 워게임
   db.projects.forEach((p) => { if (p.repoUrl === undefined) p.repoUrl = SEED_REPOS[p.id] || '' })
@@ -115,6 +119,8 @@ function load() {
 }
 
 const weeksAgo = (w) => daysAgo(w * 7)
+// 데모 계정 가입일: 정회원(김명지) / 준회원(정하늘) / 신입부원(오서준) 이 모두 보이도록
+const SEED_JOINED = { u1: '2023-03-02T00:00:00.000Z', u2: '2025-03-04T00:00:00.000Z', u3: '2020-03-02T00:00:00.000Z', u4: '2026-03-05T00:00:00.000Z', u5: '2026-09-03T00:00:00.000Z' }
 const EXTRA_USERS = [
   { id: 'u4', username: 'member2', password: 'member1234', name: '정하늘', role: 'member', gen: 9, studentNo: '60221111' },
   { id: 'u5', username: 'member3', password: 'member1234', name: '오서준', role: 'member', gen: 9, studentNo: '60222222' },
@@ -197,7 +203,20 @@ const seedComments = () => [
 function save() {
   try { localStorage.setItem(LS, JSON.stringify(db)) } catch { /* private mode */ }
 }
-const strip = ({ password, ...u }) => u
+const strip = ({ password, pwHash, ...u }) => u // 비밀번호(해시 포함)는 어떤 응답/세션에도 싣지 않는다
+
+// 프로필 사진: 클라이언트에서 줄인 data URL(jpeg/png/webp)만 허용 (임의 URL·SVG 차단)
+const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/
+const PHOTO_MAX = 150000 // 문자 수 (약 110KB)
+const USERNAME_RE = /^[a-z][a-z0-9_]{3,19}$/
+const GITHUB_USER_RE = /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
+function pwPolicy(pw, username) {
+  if (pw.length < 8 || pw.length > 64 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) throw bad('비밀번호는 영문과 숫자를 포함한 8자 이상입니다.')
+  if (pw === username) throw bad('아이디와 다른 비밀번호를 사용하세요.')
+}
+async function checkPw(u, pw) { return u.pwHash ? (await sha256Hex(`${u.username}:${pw}`)) === u.pwHash : u.password === pw }
+// 다른 화면(댓글·팀원 목록 등)에서 사용자 사진을 동기적으로 조회 (mock 전용)
+export const photoOf = (userId) => (userId ? load().users.find((u) => u.id === userId)?.photo || null : null)
 
 // ----- session
 const SESSION = 'mjsec.session.v1'
@@ -206,15 +225,17 @@ export const session = {
   set(u) { try { localStorage.setItem(SESSION, JSON.stringify(u)) } catch { /* noop */ } },
   clear() { try { localStorage.removeItem(SESSION) } catch { /* noop */ } },
 }
-const me = () => session.get()
+// 세션에는 사용자 id 만 믿고, 역할·권한(grants)은 항상 저장소의 최신값을 쓴다(운영진이 바꾸면 즉시 반영)
+const me = () => { const s = session.get(); if (!s) return null; const u = load().users.find((x) => x.id === s.id); return u ? strip(u) : null }
 function need(cond, msg = '권한이 없습니다.') { if (!cond) { const e = new Error(msg); e.status = 403; throw e } }
 // 서버측 권한 검사의 모사. LMS 데이터는 member(현역 부원)·admin 만 접근 가능.
-function gate(access) {
+function gate(access, feature) {
   const m = me()
-  if (!canAccess(access, m?.role || 'guest')) { const e = new Error(m ? '접근 권한이 없습니다.' : '로그인이 필요합니다.'); e.status = m ? 403 : 401; throw e }
+  if (!canAccess(access, m?.role || 'guest', m?.grants, feature)) { const e = new Error(m ? '접근 권한이 없습니다.' : '로그인이 필요합니다.'); e.status = m ? 403 : 401; throw e }
 }
 
 // ===== projects (PM / PL / 팀원) ==========================================
+const cmtFeature = (t) => ({ notice: 'notice', alumni: 'alumni', week: 'study', project: 'project', progress: 'project', wargame: 'wargame' })[String(t).split(':')[0]]
 const bad = (msg, status = 400) => { const e = new Error(msg); e.status = status; return e }
 const mkey = (m) => m.userId || `n:${m.name}`
 const pjRoleOf = (p, uid) => (uid ? p.members.find((m) => m.userId === uid)?.role : null) || null
@@ -268,7 +289,7 @@ const stRoleOf = (s, uid) => (uid ? s.members.find((m) => m.userId === uid)?.rol
 // 기존 데이터(멤버가 이름 문자열)를 {userId, name, role} 로 정규화
 function normStudy(s, users) {
   if (s.id === 's2' && s.mentor === '박선배') s.mentor = '정하늘' // 졸업생은 LMS 를 쓸 수 없어 현역 부원으로 조정(데모 시드)
-  const byName = (n) => users.find((u) => u.name === n && u.role !== 'alumni')?.id || null
+  const byName = (n) => users.find((u) => u.name === n && (u.role === 'member' || u.role === 'admin'))?.id || null
   s.members = (s.members || []).map((m) => (typeof m === 'string' ? { userId: byName(m), name: m, role: 'mentee' } : m))
   if (!s.members.some((m) => m.role === 'mentor')) s.members.unshift({ userId: byName(s.mentor), name: s.mentor, role: 'mentor' })
 }
@@ -316,11 +337,75 @@ function wgClean(d) {
 export const api = {
   async login(username, password) {
     await delay(300)
-    const u = load().users.find((x) => x.username === username && x.password === password)
+    const cand = load().users.find((x) => x.username === String(username || '').trim())
+    const ok = cand && (await checkPw(cand, password))
+    const u = ok ? cand : null
+    if (u && u.role === 'pending') throw bad('가입 승인 대기 중입니다. 운영진이 승인하면 로그인할 수 있습니다.', 403)
+    if (u && u.role === 'rejected') throw bad('가입이 승인되지 않았습니다. 운영진에게 문의하거나 다시 신청해 주세요.', 403)
     if (!u) { const e = new Error('아이디 또는 비밀번호가 올바르지 않습니다.'); e.status = 401; throw e }
     const s = strip(u); session.set(s); return s
   },
   async logout() { session.clear() },
+  // 회원가입 신청: 바로 가입되지 않고 '승인 대기'로 접수된다. 운영진이 승인해야 로그인할 수 있다.
+  // 승인되면 부원이 되고(승인 학기 = 신입부원 → 준회원 → 정회원, config/grade.js), 거절된 신청은 같은 정보로 다시 신청할 수 있다.
+  // 졸업생·운영진은 가입으로 만들 수 없다.
+  async signup(d) {
+    await delay(400)
+    if (d.website) throw bad('가입할 수 없습니다.') // honeypot
+    const username = String(d.username || '').trim().toLowerCase()
+    const name = String(d.name || '').trim()
+    const studentNo = String(d.studentNo || '').trim()
+    const password = String(d.password || '')
+    if (!USERNAME_RE.test(username)) throw bad('아이디는 영문 소문자로 시작하는 4~20자(영문 소문자·숫자·_)입니다.')
+    if (name.length < 2 || name.length > 20) throw bad('이름은 2~20자입니다.')
+    if (!/^\d{8}$/.test(studentNo)) throw bad('학번은 숫자 8자리입니다.')
+    pwPolicy(password, username)
+    if (!d.consent) throw bad('개인정보 수집·이용에 동의해야 가입할 수 있습니다.')
+    const db_ = load()
+    const live = db_.users.filter((u) => u.role !== 'rejected')
+    if (live.some((u) => u.username === username)) throw bad('이미 사용 중인 아이디입니다.', 409)
+    if (live.some((u) => u.studentNo === studentNo)) throw bad('이미 가입(신청)된 학번입니다.', 409)
+    db_.users = db_.users.filter((u) => u.role !== 'rejected' || (u.username !== username && u.studentNo !== studentNo)) // 거절됐던 같은 신청 정리
+    db_.users.push({ id: uid(), username, pwHash: await sha256Hex(`${username}:${password}`), name, role: 'pending', gen: 0, studentNo, requestedAt: now(), joinedAt: now(), photo: null })
+    save()
+    return { pending: true }
+  },
+  // 가입 승인 (운영진). 승인 시점이 가입 학기가 된다.
+  async pendingSignups() { need(me()?.role === 'admin'); return load().users.filter((u) => u.role === 'pending').map(({ id, name, studentNo, username, requestedAt }) => ({ id, name, studentNo, username, requestedAt })).sort((x, y) => +new Date(x.requestedAt) - +new Date(y.requestedAt)) },
+  async signupDecide(id, approve) {
+    need(me()?.role === 'admin')
+    const u = load().users.find((x) => x.id === id); if (!u) throw bad('신청을 찾을 수 없습니다.', 404)
+    if (u.role !== 'pending') throw bad('이미 처리된 신청입니다.', 409)
+    if (approve) { u.role = 'member'; u.joinedAt = now(); u.gen = genOf() } else u.role = 'rejected'
+    u.decidedAt = now(); save(); return true
+  },
+  async refreshMe() { const u = me(); if (!u) { session.clear(); return null } session.set(u); return u },
+  // 내 프로필 편집: 보낸 항목만 수정(사진·학과·한줄소개·GitHub). 이름·학번은 다른 기록에 복사돼 있어 운영진만 바꿀 수 있다.
+  async updateProfile(d) {
+    await delay(200); const m = me(); need(m, '로그인이 필요합니다.')
+    const patch = {}
+    if ('photo' in d) {
+      if (d.photo !== null && (typeof d.photo !== 'string' || d.photo.length > PHOTO_MAX || !PHOTO_RE.test(d.photo))) throw bad('사진은 JPG·PNG·WEBP 이미지만 가능합니다.')
+      patch.photo = d.photo
+    }
+    if ('dept' in d) { const v = String(d.dept ?? '').trim(); if (v.length > 30) throw bad('학과는 30자 이내입니다.'); patch.dept = v }
+    if ('bio' in d) { const v = String(d.bio ?? '').trim(); if (v.length > 100) throw bad('한줄소개는 100자 이내입니다.'); patch.bio = v }
+    if ('github' in d) {
+      let v = String(d.github ?? '').trim(); if (v && !v.includes('/')) v = `https://github.com/${v}` // 아이디만 써도 됨
+      if (v && !GITHUB_USER_RE.test(v)) throw bad('GitHub 는 아이디 또는 https://github.com/아이디 형식만 가능합니다.')
+      patch.github = v
+    }
+    Object.assign(load().users.find((u) => u.id === m.id), patch); save()
+    const s = me(); session.set(s); return s
+  },
+  async changePassword({ current, next }) {
+    await delay(300); const m = me(); need(m, '로그인이 필요합니다.')
+    const u = load().users.find((x) => x.id === m.id)
+    if (!(await checkPw(u, String(current || '')))) throw bad('현재 비밀번호가 올바르지 않습니다.', 403)
+    pwPolicy(String(next || ''), u.username)
+    if (await checkPw(u, String(next))) throw bad('현재와 다른 비밀번호를 사용하세요.')
+    u.pwHash = await sha256Hex(`${u.username}:${next}`); delete u.password; save(); return true
+  },
 
   // news
   async newsToday() {
@@ -333,7 +418,7 @@ export const api = {
 
   // generic boards (notice / alumni)
   async boardList(board, { page = 1, size = 8, q = '', filter = {} } = {}) {
-    gate('member')
+    gate('member', board)
     await delay()
     let rows = [...load()[board]]
     const m = me()
@@ -344,7 +429,7 @@ export const api = {
     return { total: rows.length, items: rows.slice((page - 1) * size, page * size) }
   },
   async boardGet(board, id) {
-    gate('member')
+    gate('member', board)
     await delay()
     const r = load()[board].find((x) => x.id === id)
     if (!r) { const e = new Error('게시글을 찾을 수 없습니다.'); e.status = 404; throw e }
@@ -352,9 +437,11 @@ export const api = {
   },
   async boardSave(board, data, role) {
     await delay(260)
-    const m = me(); need(m && (role === 'any' ? true : m.role === role || m.role === 'admin'))
+    const m = me(); need(m)
+    if (role === 'alumni') need(canAccess('alumniWrite', m.role, m.grants), '운영진이 부여한 권한이 필요합니다.') // 졸업생은 grants 에 alumniWrite 가 있어야 작성
+    else if (role !== 'any') need(m.role === role || m.role === 'admin')
     const d = load()
-    if (data.id) { Object.assign(d[board].find((x) => x.id === data.id), data) }
+    if (data.id) { const t = d[board].find((x) => x.id === data.id); need(t && (m.role === 'admin' || t.authorId === m.id)); Object.assign(t, data) }
     else {
       const rec = { ...data, id: uid(), author: data.showName === false ? `${m.gen}기 졸업생` : m.name, authorId: m.id, createdAt: now(), views: 0 }
       if (board === 'alumni') { rec.status = m.role === 'admin' ? 'approved' : 'pending'; rec.gen = m.gen }
@@ -367,7 +454,7 @@ export const api = {
 
   // library
   async libraryList({ cat, tag, q, sort = 'new' } = {}) {
-    gate('member')
+    gate('member', 'library')
     await delay()
     const m = me(); let rows = [...load().library]
     if (!m) rows = rows.filter((r) => r.public)
@@ -377,12 +464,12 @@ export const api = {
     rows.sort((a, b) => (sort === 'hot' ? b.views - a.views : +new Date(b.createdAt) - +new Date(a.createdAt)))
     return rows
   },
-  async libraryAdd(d) { gate('member'); await delay(500); const m = me(); need(m); load().library.unshift({ ...d, id: uid(), author: m.name, gen: m.gen, views: 0, createdAt: now() }); save() },
+  async libraryAdd(d) { gate('member', 'library'); await delay(500); const m = me(); need(m); load().library.unshift({ ...d, id: uid(), author: m.name, gen: m.gen, views: 0, createdAt: now() }); save() },
   async libraryView(id) { const r = load().library.find((x) => x.id === id); if (r) { r.views++; save() } },
 
   // study / assignments
-  async studies() { gate('member'); await delay(); const d = load(); return d.studies.map((s) => stView(s, d)) },
-  async study(id) { gate('member'); await delay(); const d = load(); const s = d.studies.find((x) => x.id === id); return s ? stView(s, d) : undefined },
+  async studies() { gate('member', 'study'); await delay(); const d = load(); return d.studies.map((s) => stView(s, d)) },
+  async study(id) { gate('member', 'study'); await delay(); const d = load(); const s = d.studies.find((x) => x.id === id); return s ? stView(s, d) : undefined },
 
   // ----- 스터디 멤버십: 멘토·운영진 = 멘티 초대 / 신청 수락 / 방출
   async studyMentorCandidates() { gate('admin'); const d = load(); return d.users.filter((u) => u.role === 'member' || u.role === 'admin').map((u) => ({ id: u.id, name: u.name, gen: u.gen })) },
@@ -403,19 +490,19 @@ export const api = {
     s.mentor = u.name; save()
   },
   async studyApply(id, message) {
-    gate('member'); await delay(200); const u = me(); const s = stFind(id); const d = load()
+    gate('member', 'study'); await delay(200); const u = me(); const s = stFind(id); const d = load()
     if (s.status !== 'open') throw bad('종료된 스터디에는 참여할 수 없습니다.', 409)
     if (stRoleOf(s, u.id)) throw bad('이미 참여 중인 스터디입니다.', 409)
     if (d.studyJoins.some((j) => j.studyId === id && j.userId === u.id && j.status === 'pending')) throw bad('이미 신청했거나 초대를 받은 상태입니다.', 409)
     d.studyJoins.unshift({ id: uid(), studyId: id, userId: u.id, name: u.name, type: 'application', message: String(message || '').trim().slice(0, 300), status: 'pending', createdAt: now() }); save(); return true
   },
-  async studyJoins(id) { gate('member'); const s = stFind(id); stNeed(s, 'invite'); return load().studyJoins.filter((j) => j.studyId === id).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)) },
+  async studyJoins(id) { gate('member', 'study'); const s = stFind(id); stNeed(s, 'invite'); return load().studyJoins.filter((j) => j.studyId === id).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)) },
   async studyInvitable(id) {
-    gate('member'); const s = stFind(id); stNeed(s, 'invite'); const d = load()
+    gate('member', 'study'); const s = stFind(id); stNeed(s, 'invite'); const d = load()
     return d.users.filter((u) => u.role === 'member' && !stRoleOf(s, u.id) && !d.studyJoins.some((j) => j.studyId === id && j.userId === u.id && j.status === 'pending')).map((u) => ({ id: u.id, name: u.name, gen: u.gen }))
   },
   async studyInvite(id, userId) {
-    gate('member'); await delay(200); const s = stFind(id); stNeed(s, 'invite'); const d = load(); const me_ = me()
+    gate('member', 'study'); await delay(200); const s = stFind(id); stNeed(s, 'invite'); const d = load(); const me_ = me()
     if (s.status !== 'open') throw bad('종료된 스터디에는 초대할 수 없습니다.', 409)
     const u = d.users.find((x) => x.id === userId && x.role === 'member'); if (!u) throw bad('초대할 수 없는 사용자입니다.')
     if (stRoleOf(s, u.id)) throw bad('이미 참여 중인 부원입니다.', 409)
@@ -423,22 +510,22 @@ export const api = {
     d.studyJoins.unshift({ id: uid(), studyId: id, userId: u.id, name: u.name, type: 'invite', invitedBy: me_.name, status: 'pending', createdAt: now() }); save(); return true
   },
   async studyCancelInvite(joinId) {
-    gate('member'); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'invite'); if (!j) throw bad('초대를 찾을 수 없습니다.', 404)
+    gate('member', 'study'); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'invite'); if (!j) throw bad('초대를 찾을 수 없습니다.', 404)
     stNeed(stFind(j.studyId), 'invite'); if (j.status !== 'pending') throw bad('이미 처리된 초대입니다.', 409); j.status = 'cancelled'; save()
   },
   async studyDecide(joinId, status) {
-    gate('member'); await delay(200); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'application'); if (!j) throw bad('신청을 찾을 수 없습니다.', 404)
+    gate('member', 'study'); await delay(200); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'application'); if (!j) throw bad('신청을 찾을 수 없습니다.', 404)
     const s = stFind(j.studyId); stNeed(s, 'acceptApplicants')
     if (j.status !== 'pending') throw bad('이미 처리된 신청입니다.', 409)
     if (status === 'accepted') { if (s.status !== 'open') throw bad('종료된 스터디입니다.', 409); s.members.push({ userId: j.userId, name: j.name, role: 'mentee', joinedAt: now() }) }
     j.status = status === 'accepted' ? 'accepted' : 'rejected'; save()
   },
   async myStudyInvites() {
-    gate('member'); const u = me(); const d = load()
+    gate('member', 'study'); const u = me(); const d = load()
     return d.studyJoins.filter((j) => j.userId === u.id && j.type === 'invite' && j.status === 'pending').map((j) => ({ ...j, studyTitle: d.studies.find((s) => s.id === j.studyId)?.title || '' }))
   },
   async studyRespond(joinId, accept) {
-    gate('member'); await delay(150); const u = me(); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'invite')
+    gate('member', 'study'); await delay(150); const u = me(); const d = load(); const j = d.studyJoins.find((x) => x.id === joinId && x.type === 'invite')
     if (!j || j.userId !== u.id) throw bad('초대를 찾을 수 없습니다.', 404)
     if (j.status !== 'pending') throw bad('이미 처리된 초대입니다.', 409)
     const s = stFind(j.studyId)
@@ -446,18 +533,18 @@ export const api = {
     j.status = accept ? 'accepted' : 'declined'; save()
   },
   async studyRemoveMember(id, key) {
-    gate('member'); const s = stFind(id); stNeed(s, 'removeMember')
+    gate('member', 'study'); const s = stFind(id); stNeed(s, 'removeMember')
     const t = s.members.find((m) => skey(m) === key); if (!t) throw bad('멤버를 찾을 수 없습니다.', 404)
     if (t.role === 'mentor') throw bad('멘토는 방출할 수 없습니다. 멘토 변경은 운영진이 할 수 있어요.')
     s.members = s.members.filter((m) => m !== t); save()
   },
   async studyLeave(id) {
-    gate('member'); const u = me(); const s = stFind(id); const t = s.members.find((m) => m.userId === u.id)
+    gate('member', 'study'); const u = me(); const s = stFind(id); const t = s.members.find((m) => m.userId === u.id)
     if (!t) throw bad('참여 중이 아닙니다.', 409); if (t.role === 'mentor') throw bad('멘토는 탈퇴할 수 없습니다. 운영진에게 멘토 변경을 요청하세요.')
     s.members = s.members.filter((m) => m !== t); save()
   },
   async assignments(studyId) {
-    gate('member')
+    gate('member', 'study')
     await delay()
     const d = load(); const m = me()
     return d.assignments.filter((a) => a.studyId === studyId).map((a) => ({
@@ -468,7 +555,7 @@ export const api = {
   },
   async createAssignment(d) { need(me()?.role === 'admin'); load().assignments.push({ ...d, id: uid() }); save() },
   async submit(assignmentId, d) {
-    gate('member'); await delay(400); const m = me(); need(m)
+    gate('member', 'study'); await delay(400); const m = me(); need(m)
     const db_ = load(); const a = db_.assignments.find((x) => x.id === assignmentId)
     if (new Date(a.due) < new Date()) { const e = new Error('마감된 과제입니다.'); e.status = 409; throw e }
     const prev = db_.submissions.find((s) => s.assignmentId === assignmentId && s.userId === m.id)
@@ -500,7 +587,7 @@ export const api = {
     return p ? { path, ...p } : null
   },
   async wikiSave({ path, title, body, isNew }) {
-    gate('member'); await delay(240)
+    gate('member', 'wikiEdit'); await delay(240)
     const bad = (msg) => { const x = new Error(msg); x.status = 400; throw x }
     const t = String(title || '').trim()
     if (!t) bad('제목(이름)을 입력하세요.')
@@ -529,18 +616,18 @@ export const api = {
 
   // comments — target 예: notice:p1 / alumni:a1 / week:s1:w2
   async commentList(target) {
-    gate('member')
+    gate('member', cmtFeature(target))
     await delay(80)
     return load().comments.filter((c) => c.target === target).sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt))
   },
   async commentCounts(prefix) {
-    gate('member')
+    gate('member', cmtFeature(prefix))
     const out = {}
     load().comments.filter((c) => c.target.startsWith(prefix)).forEach((c) => { out[c.target] = (out[c.target] || 0) + 1 })
     return out
   },
   async commentAdd(target, body) {
-    gate('member')
+    gate('member', cmtFeature(target))
     await delay(160); const m = me(); need(m, '로그인이 필요합니다.')
     const text = String(body || '').trim()
     if (!text) { const e = new Error('내용을 입력하세요.'); e.status = 400; throw e }
@@ -556,21 +643,21 @@ export const api = {
 
   // ===== projects — 생성·모집은 운영진 허가 불필요(부원 누구나). 역할: PM / PL / 팀원 =====
   async projectList({ q = '', status = '', recruiting = false } = {}) {
-    gate('member'); await delay(); const d = load()
+    gate('member', 'project'); await delay(); const d = load()
     let rows = d.projects.map((p) => pjView(p, d))
     if (q) rows = rows.filter((p) => (p.title + p.summary + p.tags.join(' ')).toLowerCase().includes(q.toLowerCase()))
     if (status) rows = rows.filter((p) => p.status === status)
     if (recruiting) rows = rows.filter((p) => p.recruiting && p.status !== 'done')
     return rows.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
   },
-  async projectGet(id) { gate('member'); await delay(); return pjView(pjFind(id), load()) },
+  async projectGet(id) { gate('member', 'project'); await delay(); return pjView(pjFind(id), load()) },
   async projectCreate(data) {
-    gate('member'); await delay(300); const m = me(); const c = pjClean(data)
+    gate('member', 'project'); await delay(300); const m = me(); const c = pjClean(data)
     const p = { id: uid(), ...c, createdAt: now(), members: [{ userId: m.id, name: m.name, role: 'PM', joinedAt: now() }] }
     load().projects.unshift(p); save(); return { id: p.id }
   },
   async projectUpdate(id, data) {
-    gate('member'); await delay(200); const p = pjFind(id); pjNeed(p, 'editInfo')
+    gate('member', 'project'); await delay(200); const p = pjFind(id); pjNeed(p, 'editInfo')
     const c = pjClean({ ...p, ...data })
     if (c.maxMembers < p.members.length) throw bad('최대 인원은 현재 팀원 수보다 작을 수 없습니다.')
     // 모집 설정(모집 여부·찾는 포지션·최대 인원)은 PM 만 바꿀 수 있다. PL 은 그 밖의 정보만 수정 가능.
@@ -578,14 +665,14 @@ export const api = {
     Object.assign(p, c); save(); return true
   },
   async projectDelete(id) {
-    gate('member'); await delay(200); const p = pjFind(id); pjNeed(p, 'delete'); const d = load()
+    gate('member', 'project'); await delay(200); const p = pjFind(id); pjNeed(p, 'delete'); const d = load()
     const postIds = d.progress.filter((x) => x.projectId === id).map((x) => x.id)
     d.projects = d.projects.filter((x) => x.id !== id); d.progress = d.progress.filter((x) => x.projectId !== id); d.projectApps = d.projectApps.filter((a) => a.projectId !== id)
     d.comments = d.comments.filter((c) => c.target !== `project:${id}` && !postIds.some((pid) => c.target === `progress:${pid}`)); save()
   },
-  async myApplications() { gate('member'); const u = me(); return load().projectApps.filter((a) => a.userId === u.id) },
+  async myApplications() { gate('member', 'project'); const u = me(); return load().projectApps.filter((a) => a.userId === u.id) },
   async projectApply(id, { position, message }) {
-    gate('member'); await delay(250); const u = me(); const p = pjFind(id); const d = load()
+    gate('member', 'project'); await delay(250); const u = me(); const p = pjFind(id); const d = load()
     if (pjRoleOf(p, u.id)) throw bad('이미 참여 중인 프로젝트입니다.', 409)
     if (!p.recruiting || p.status === 'done') throw bad('현재 모집 중이 아닙니다.', 409)
     if (p.members.length >= p.maxMembers) throw bad('정원이 가득 찼습니다.', 409)
@@ -593,16 +680,16 @@ export const api = {
     const msg = String(message || '').trim(); if (!msg) throw bad('지원 메시지를 입력하세요.')
     d.projectApps.unshift({ id: uid(), projectId: id, userId: u.id, name: u.name, position: String(position || '').slice(0, 30), message: msg.slice(0, 500), status: 'pending', createdAt: now() }); save(); return true
   },
-  async projectApplications(id) { gate('member'); const p = pjFind(id); pjNeed(p, 'manageApplicants'); return load().projectApps.filter((a) => a.projectId === id) },
+  async projectApplications(id) { gate('member', 'project'); const p = pjFind(id); pjNeed(p, 'manageApplicants'); return load().projectApps.filter((a) => a.projectId === id) },
   async projectDecide(appId, status) {
-    gate('member'); await delay(200); const d = load(); const a = d.projectApps.find((x) => x.id === appId); if (!a) throw bad('지원서를 찾을 수 없습니다.', 404)
+    gate('member', 'project'); await delay(200); const d = load(); const a = d.projectApps.find((x) => x.id === appId); if (!a) throw bad('지원서를 찾을 수 없습니다.', 404)
     const p = pjFind(a.projectId); pjNeed(p, 'manageApplicants')
     if (a.status !== 'pending') throw bad('이미 처리된 지원서입니다.', 409)
     if (status === 'accepted') { if (p.members.length >= p.maxMembers) throw bad('정원이 가득 찼습니다.', 409); p.members.push({ userId: a.userId, name: a.name, role: 'MEMBER', joinedAt: now() }) }
     a.status = status === 'accepted' ? 'accepted' : 'rejected'; save()
   },
   async projectSetRole(id, key, role) {
-    gate('member'); const p = pjFind(id); pjNeed(p, 'setRoles')
+    gate('member', 'project'); const p = pjFind(id); pjNeed(p, 'setRoles')
     if (!['PM', 'PL', 'MEMBER'].includes(role)) throw bad('잘못된 역할입니다.')
     const t = p.members.find((m) => mkey(m) === key); if (!t) throw bad('팀원을 찾을 수 없습니다.', 404)
     if (role === 'PM') p.members.forEach((m) => { if (m.role === 'PM') m.role = 'PL' }) // PM 위임: 기존 PM 은 PL 로
@@ -610,13 +697,13 @@ export const api = {
     t.role = role; save()
   },
   async projectRemoveMember(id, key) {
-    gate('member'); const p = pjFind(id); pjNeed(p, 'removeMember')
+    gate('member', 'project'); const p = pjFind(id); pjNeed(p, 'removeMember')
     const t = p.members.find((m) => mkey(m) === key); if (!t) throw bad('팀원을 찾을 수 없습니다.', 404)
     if (t.role === 'PM') throw bad('PM 은 내보낼 수 없습니다. 먼저 PM 을 위임하세요.')
     p.members = p.members.filter((m) => m !== t); save()
   },
   async projectLeave(id) {
-    gate('member'); const u = me(); const p = pjFind(id); const t = p.members.find((m) => m.userId === u.id)
+    gate('member', 'project'); const u = me(); const p = pjFind(id); const t = p.members.find((m) => m.userId === u.id)
     if (!t) throw bad('참여 중이 아닙니다.', 409)
     if (t.role === 'PM') throw bad('PM 은 탈퇴할 수 없습니다. PM 을 위임하거나 프로젝트를 삭제하세요.')
     p.members = p.members.filter((m) => m !== t); save()
@@ -624,17 +711,17 @@ export const api = {
 
   // 주차별 진행사항: 모든 부원이 열람·댓글, 작성은 참여자(PM/PL/팀원)만
   async progressList(projectId) {
-    gate('member'); await delay(100); pjFind(projectId)
+    gate('member', 'project'); await delay(100); pjFind(projectId)
     return load().progress.filter((x) => x.projectId === projectId).sort((a, b) => b.week - a.week || +new Date(b.createdAt) - +new Date(a.createdAt))
   },
   async progressFeed({ week = 0 } = {}) {
-    gate('member'); await delay(120); const d = load()
+    gate('member', 'project'); await delay(120); const d = load()
     return d.progress.filter((x) => !week || x.week === Number(week))
       .map((x) => { const pr = d.projects.find((p) => p.id === x.projectId); return { ...x, projectTitle: pr?.title || '(삭제된 프로젝트)', projectStatus: pr?.status || 'done' } })
       .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
   },
   async progressMatrix() {
-    gate('member'); await delay(100); const d = load()
+    gate('member', 'project'); await delay(100); const d = load()
     const maxW = Math.min(16, Math.max(4, ...d.projects.map((p) => p.weeks)))
     const rows = [...d.projects].sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt)).map((p) => {
       const cells = {}
@@ -644,7 +731,7 @@ export const api = {
     return { maxW, rows }
   },
   async progressSave({ id, projectId, week, title, summary, checklist, body, percent, status }) {
-    gate('member'); await delay(250); const u = me(); const p = pjFind(projectId); const d = load(); const role = pjRoleOf(p, u.id)
+    gate('member', 'project'); await delay(250); const u = me(); const p = pjFind(projectId); const d = load(); const role = pjRoleOf(p, u.id)
     const w = Number(week); const pc = Number(percent); const t = String(title || '').trim(); const sm = String(summary || '').trim()
     if (!Number.isInteger(w) || w < 1 || w > 52) throw bad('주차는 1~52 사이의 정수입니다.')
     if (!(pc >= 0 && pc <= 100)) throw bad('진행률은 0~100 입니다.')
@@ -667,52 +754,52 @@ export const api = {
   },
   // 체크리스트 항목 체크/해제 — 프로젝트 참여자(PM/PL/팀원)만, 종료된 프로젝트는 잠금
   async progressToggle(postId, itemId) {
-    gate('member'); const u = me(); const d = load(); const x = d.progress.find((r) => r.id === postId); if (!x) throw bad('게시글을 찾을 수 없습니다.', 404)
+    gate('member', 'project'); const u = me(); const d = load(); const x = d.progress.find((r) => r.id === postId); if (!x) throw bad('게시글을 찾을 수 없습니다.', 404)
     const p = pjFind(x.projectId); need(can('postProgress', pjRoleOf(p, u.id), u.role))
     if (p.status === 'done') throw bad('종료된 프로젝트는 수정할 수 없습니다.', 409)
     const it = (x.checklist || []).find((c) => c.id === itemId); if (!it) throw bad('항목을 찾을 수 없습니다.', 404)
     it.done = !it.done; save(); return { ...it }
   },
   async progressGet(postId) {
-    gate('member'); await delay(80); const d = load(); const x = d.progress.find((r) => r.id === postId); if (!x) throw bad('게시글을 찾을 수 없습니다.', 404)
+    gate('member', 'project'); await delay(80); const d = load(); const x = d.progress.find((r) => r.id === postId); if (!x) throw bad('게시글을 찾을 수 없습니다.', 404)
     return { ...x, projectTitle: d.projects.find((p) => p.id === x.projectId)?.title || '' }
   },
   async progressDelete(id) {
-    gate('member'); const u = me(); const d = load(); const x = d.progress.find((r) => r.id === id); if (!x) throw bad('게시글을 찾을 수 없습니다.', 404)
+    gate('member', 'project'); const u = me(); const d = load(); const x = d.progress.find((r) => r.id === id); if (!x) throw bad('게시글을 찾을 수 없습니다.', 404)
     const p = pjFind(x.projectId); need(x.authorId === u.id || can('moderate', pjRoleOf(p, u.id), u.role))
     d.progress = d.progress.filter((r) => r.id !== id); d.comments = d.comments.filter((c) => c.target !== `progress:${id}`); save()
   },
 
   // ===== wargame — 인스턴스 없음: 출제자가 링크/접속 정보를 직접 붙여 넣고, 참가자는 플래그만 제출 =====
   async wargameList() {
-    gate('member'); await delay(); const d = load(); const u = me()
+    gate('member', 'wargame'); await delay(); const d = load(); const u = me()
     return d.wargame.challenges.map((c) => wgPub(c, d, u)).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
   },
   async wargameGet(id) {
-    gate('member'); await delay(80); const d = load(); const c = wgFind(id)
+    gate('member', 'wargame'); await delay(80); const d = load(); const c = wgFind(id)
     const solvers = d.wargame.solves.filter((s) => s.challengeId === id).map((s, i) => ({ name: s.name, at: s.at, order: i + 1 }))
     const u = me(); const recent = d.wargame.attempts.filter((a) => a.userId === u.id && a.challengeId === id && Date.now() - a.at < WG_RATE.windowMs).length
     return { ...wgPub(c, d, u), solvers, remaining: Math.max(0, WG_RATE.maxWrong - recent) }
   },
   async wargameCreate(data) {
-    gate('member'); await delay(300); const u = me(); const d = load(); const c = wgClean(data)
+    gate('member', 'wargame'); await delay(300); const u = me(); const d = load(); const c = wgClean(data)
     const flag = String(data.flag || '').trim(); if (flag.length < 4 || flag.length > 100) throw bad('플래그는 4~100자입니다.')
     const id = uid()
     d.wargame.challenges.unshift({ id, ...c, flagHash: await sha256Hex(`${id}:${flag}`), authorId: u.id, author: u.name, createdAt: now() }); save(); return { id }
   },
   async wargameUpdate(id, data) {
-    gate('member'); await delay(250); const u = me(); const c0 = wgFind(id); need(c0.authorId === u.id || u.role === 'admin')
+    gate('member', 'wargame'); await delay(250); const u = me(); const c0 = wgFind(id); need(c0.authorId === u.id || u.role === 'admin')
     const c = wgClean({ ...c0, ...data }); const flag = String(data.flag || '').trim()
     if (flag) { if (flag.length < 4 || flag.length > 100) throw bad('플래그는 4~100자입니다.'); c.flagHash = await sha256Hex(`${id}:${flag}`) } // 비워 두면 기존 플래그 유지
     Object.assign(c0, c); save(); return true
   },
   async wargameDelete(id) {
-    gate('member'); const u = me(); const c = wgFind(id); need(c.authorId === u.id || u.role === 'admin'); const d = load()
+    gate('member', 'wargame'); const u = me(); const c = wgFind(id); need(c.authorId === u.id || u.role === 'admin'); const d = load()
     d.wargame.challenges = d.wargame.challenges.filter((x) => x.id !== id); d.wargame.solves = d.wargame.solves.filter((s) => s.challengeId !== id)
     d.wargame.attempts = d.wargame.attempts.filter((a) => a.challengeId !== id); d.comments = d.comments.filter((x) => x.target !== `wargame:${id}`); save()
   },
   async wargameSubmit(id, flag) {
-    gate('member'); await delay(200); const u = me(); const d = load(); const c = wgFind(id)
+    gate('member', 'wargame'); await delay(200); const u = me(); const d = load(); const c = wgFind(id)
     if (c.authorId === u.id) throw bad('출제자는 자신의 문제를 풀 수 없습니다.', 403)
     if (d.wargame.solves.some((s) => s.challengeId === id && s.userId === u.id)) return { correct: true, already: true, points: 0 }
     const t = Date.now(); d.wargame.attempts = d.wargame.attempts.filter((a) => t - a.at < 864e5)
@@ -724,7 +811,7 @@ export const api = {
     return { correct: true, points: c.points, first: d.wargame.solves.filter((s) => s.challengeId === id).length === 1 }
   },
   async wargameScoreboard() {
-    gate('member'); await delay(100); const d = load(); const by = {}
+    gate('member', 'wargame'); await delay(100); const d = load(); const by = {}
     d.wargame.solves.forEach((s) => { const r = (by[s.userId] ||= { userId: s.userId, name: s.name, points: 0, solves: 0, last: s.at }); r.points += s.points; r.solves += 1; if (new Date(s.at) > new Date(r.last)) r.last = s.at })
     return Object.values(by).sort((a, b) => b.points - a.points || new Date(a.last) - new Date(b.last)).map((r, i) => ({ ...r, rank: i + 1 }))
   },
@@ -741,7 +828,24 @@ export const api = {
   },
   async applications() { need(me()?.role === 'admin'); return load().recruit.applications },
   async setApplication(id, status) { need(me()?.role === 'admin'); load().recruit.applications.find((a) => a.id === id).status = status; save() },
-  async users() { need(me()?.role === 'admin'); return load().users.map(strip) },
-  async setRole(id, role) { need(me()?.role === 'admin'); load().users.find((u) => u.id === id).role = role; save() },
+  async users() { need(me()?.role === 'admin'); return load().users.filter((u) => ['member', 'alumni', 'admin'].includes(u.role)).map(strip) },
+  // 등급 변경(운영진 전용). 졸업생으로 바꾸면 기본 권한(선배의 한마디 작성)만 부여되고, 나머지는 setGrants 로 열어 준다.
+  async setRole(id, role) {
+    const a = me(); need(a?.role === 'admin')
+    if (!['member', 'alumni', 'admin'].includes(role)) throw bad('잘못된 등급입니다.')
+    if (id === a.id) throw bad('자신의 등급은 바꿀 수 없습니다.')
+    const u = load().users.find((x) => x.id === id); if (!u) throw bad('사용자를 찾을 수 없습니다.', 404)
+    u.role = role
+    if (role === 'alumni') u.grants = cleanGrants(u.grants).length ? cleanGrants(u.grants) : [...ALUMNI_DEFAULT_GRANTS]
+    else delete u.grants
+    save()
+  },
+  // 졸업생이 쓸 수 있는 기능을 운영진이 개별 지정
+  async setGrants(id, grants) {
+    need(me()?.role === 'admin')
+    const u = load().users.find((x) => x.id === id); if (!u) throw bad('사용자를 찾을 수 없습니다.', 404)
+    if (u.role !== 'alumni') throw bad('졸업생 계정에만 권한을 부여할 수 있습니다.')
+    u.grants = cleanGrants(grants); save()
+  },
   async pendingAlumni() { need(me()?.role === 'admin'); return load().alumni.filter((a) => a.status === 'pending') },
 }
