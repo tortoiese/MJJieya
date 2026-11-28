@@ -1,0 +1,72 @@
+import { Navigate, Route, Routes } from 'react-router-dom'
+import AppShell from './components/layout/Layout.jsx'
+import { Guard } from './auth/AuthContext.jsx'
+import { LEGACY_REDIRECTS, LMS_BASE } from './config/nav.js'
+import Landing from './pages/Landing.jsx'
+import { BOARDS, BoardDetail, BoardEditor, BoardList } from './pages/Boards.jsx'
+import Library from './pages/Library.jsx'
+import { Assignments, StudyDetail, StudyList } from './pages/Study.jsx'
+import { ProjectDetail, ProjectList, ProjectNew, ProjectProgress, ProjectRecruit, ReportDetail } from './pages/Project.jsx'
+import { WargameDetail, WargameEdit, WargameList, WargameNew, WargameScoreboard } from './pages/Wargame.jsx'
+import { Admin, About, ErrorPage, HallOfFame, Login, Me, Recruit } from './pages/Misc.jsx'
+import { WikiEdit, WikiHome, WikiPage } from './pages/Wiki.jsx'
+
+const g = (access, el) => <Guard access={access}>{el}</Guard>
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        {/* 공개 / 홍보 영역 (루트) */}
+        <Route index element={<Landing />} />
+        <Route path="about" element={<About />} />
+        <Route path="recruit" element={<Recruit />} />
+        <Route path="hall-of-fame" element={<HallOfFame />} />
+        {/* 위키(기수별 멤버 디렉터리): 열람 public, 편집(new / edit/*)은 부원·운영진 */}
+        <Route path="wiki" element={<WikiHome />} />
+        <Route path="wiki/new" element={g('member', <WikiEdit isNew />)} />
+        <Route path="wiki/edit/*" element={g('member', <WikiEdit />)} />
+        <Route path="wiki/*" element={<WikiPage />} />
+        <Route path="login" element={<Login />} />
+        <Route path="me" element={g('member', <Me />)} />
+        <Route path="admin" element={g('admin', <Admin />)} />
+
+        {/* LMS 영역: /lms/* — 공지·자료실·스터디·과제·선배의 한마디 */}
+        <Route path={LMS_BASE.slice(1)}>
+          <Route index element={<Navigate to="notice" replace />} />
+          <Route path="notice" element={g('member', <BoardList cfg={BOARDS.notice} />)} />
+          <Route path="notice/new" element={g('admin', <BoardEditor cfg={BOARDS.notice} />)} />
+          <Route path="notice/:id" element={g('member', <BoardDetail cfg={BOARDS.notice} />)} />
+          <Route path="alumni" element={g('member', <BoardList cfg={BOARDS.alumni} />)} />
+          {/* 졸업생은 LMS 를 열람할 수 없고, 이 작성 화면만 접근 가능 */}
+          <Route path="alumni/new" element={g('alumniWrite', <BoardEditor cfg={BOARDS.alumni} />)} />
+          <Route path="alumni/:id" element={g('member', <BoardDetail cfg={BOARDS.alumni} />)} />
+          <Route path="library" element={g('member', <Library />)} />
+          <Route path="study" element={g('member', <StudyList />)} />
+          <Route path="study/:id" element={g('member', <StudyDetail />)} />
+          <Route path="study/:id/assignments" element={g('member', <Assignments />)} />
+          {/* 프로젝트: 목록 / 모집 / 주차별 진행 현황 / 생성 / 상세 (역할 PM·PL·팀원) */}
+          <Route path="project" element={g('member', <ProjectList />)} />
+          <Route path="project/recruit" element={g('member', <ProjectRecruit />)} />
+          <Route path="project/progress" element={g('member', <ProjectProgress />)} />
+          <Route path="project/new" element={g('member', <ProjectNew />)} />
+          <Route path="project/:id" element={g('member', <ProjectDetail />)} />
+          <Route path="project/:id/report/:postId" element={g('member', <ReportDetail />)} />
+          {/* 워게임: 인스턴스 없이 링크 + 플래그 제출. 문제 풀이·업로드(출제)·스코어보드 */}
+          <Route path="wargame" element={g('member', <WargameList />)} />
+          <Route path="wargame/scoreboard" element={g('member', <WargameScoreboard />)} />
+          <Route path="wargame/new" element={g('member', <WargameNew />)} />
+          <Route path="wargame/:id/edit" element={g('member', <WargameEdit />)} />
+          <Route path="wargame/:id" element={g('member', <WargameDetail />)} />
+          {/* 구 경로 호환 (nginx 301 의 클라이언트 폴백) */}
+          {Object.entries(LEGACY_REDIRECTS).filter(([k]) => k.startsWith('/lms/')).map(([from, to]) => (
+            <Route key={from} path={from.replace('/lms/', '')} element={<Navigate to={to} replace />} />
+          ))}
+        </Route>
+
+        <Route path="403" element={<ErrorPage code={403} />} />
+        <Route path="*" element={<ErrorPage code={404} />} />
+      </Route>
+    </Routes>
+  )
+}

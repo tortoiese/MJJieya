@@ -1,0 +1,18 @@
+# dependencies / build output
+node_modules/
+dist/
+
+# 참고용으로 받아 둔 기존 레포 클론(별도 저장소 소유물, 용량 큼) — 올리지 않는다
+_legacy/
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# logs / OS / editor
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
