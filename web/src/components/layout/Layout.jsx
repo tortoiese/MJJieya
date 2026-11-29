@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { NAV_GROUPS, NAV_ITEMS, canAccess } from '../../config/nav.js'
 import { SOCIAL } from '../../config/site.js'
 import { useAuth } from '../../auth/AuthContext.jsx'
+import { ProfileProvider } from '../Profile.jsx'
 import { api } from '../../lib/api.js'
 import { Avatar, Button, Icon } from '../ui/index.jsx'
 
@@ -46,10 +47,13 @@ function NavGroup({ g, role, pathname }) {
           <div className="nav__menu" role="menu">
             <div className="nav__panel">
               {g.items.map((i) => (
-                <Link key={i.key} to={i.path} role="menuitem" className="nav__sub" onClick={() => setOpen(false)}>
-                  <span className="nav__sub-t">{i.label}{!canAccess(i.access, role, user?.grants, i.key) && <span className="nav__lock"><Icon name="lock" size={12} /></span>}</span>
-                  <span className="nav__sub-d">{i.desc}</span>
-                </Link>
+                <div key={i.key} className={`nav__entry ${i.children ? 'has-fly' : ''}`}>
+                  <Link to={i.path} role="menuitem" className="nav__sub" onClick={() => setOpen(false)}>
+                    <span className="nav__sub-t">{i.label}{!canAccess(i.access, role, user?.grants, i.key) && <span className="nav__lock"><Icon name="lock" size={12} /></span>}</span>
+                    <span className="nav__sub-d">{i.desc}</span>
+                  </Link>
+                  {i.children && <div className="nav__fly" role="menu"><div className="nav__fly-in">{i.children.map((c) => <Link key={c.path} to={c.path} role="menuitem" className="nav__fly-link" onClick={() => setOpen(false)}>{c.label}</Link>)}</div></div>}
+                </div>
               ))}
             </div>
           </div>
@@ -84,7 +88,7 @@ export function GlobalNav() {
                 <Link to="/me" className="userchip hide-m"><Avatar userId={user.id} name={user.name} photo={user.photo || null} />{user.name}</Link>
                 <Button variant="ghost" size="sm" className="hide-m" onClick={async () => { await logout(); nav('/') }}>로그아웃</Button>
               </>
-            ) : <><Button variant="ghost" size="sm" to="/signup" className="hide-m">회원가입</Button><Button variant="outline" size="sm" to="/login" className="hide-m">로그인</Button></>}
+            ) : <Button variant="outline" size="sm" to="/login" className="hide-m">로그인</Button>}
             <button className="icon-btn nav__burger" onClick={() => setOpen(!open)} aria-label="메뉴" aria-expanded={open}><Icon name={open ? 'x' : 'menu'} size={22} /></button>
           </div>
         </div>
@@ -94,14 +98,18 @@ export function GlobalNav() {
           {groups.map((g) => (
             <section key={g.key}>
               <h4 className="drawer__h">{g.label}</h4>
-              {g.items.map((i) => <NavLink key={i.key} to={i.path} className={({ isActive }) => (isActive ? 'is-active' : '')}>{i.label}{!canAccess(i.access, role, user?.grants, i.key) && <Icon name="lock" size={16} />}</NavLink>)}
+              {g.items.map((i) => (
+                <div key={i.key}>
+                  <NavLink to={i.path} end={!!i.children} className={({ isActive }) => (isActive ? 'is-active' : '')}>{i.label}{!canAccess(i.access, role, user?.grants, i.key) && <Icon name="lock" size={16} />}</NavLink>
+                  {i.children && <div className="drawer__sub">{i.children.map((c) => <Link key={c.path} to={c.path}>{c.label}</Link>)}</div>}
+                </div>))}
             </section>
           ))}
           {user ? (<>
             <NavLink to="/me">내 정보</NavLink>
             {role === 'admin' && <NavLink to="/admin">관리</NavLink>}
             <Button onClick={async () => { await logout(); nav('/') }}>로그아웃</Button>
-          </>) : <><Button variant="primary" to="/login">로그인</Button><Button to="/signup">회원가입</Button></>}
+          </>) : <><Button variant="primary" to="/login">로그인</Button><Button to="/recruit">입부 신청</Button></>}
         </div>
       )}
     </>
@@ -171,15 +179,17 @@ export function Footer() {
 }
 
 export default function AppShell() {
+  const { user } = useAuth()
   const { pathname } = useLocation()
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   return (
-    <>
+    <ProfileProvider>
       <a className="skip-link" href="#main">본문으로 건너뛰기</a>
       <GlobalNav />
       <NewsBar />
+      {user?.mustChangePw && <div className="alert alert--danger" role="alert" style={{ borderRadius: 0, textAlign: 'center' }}>임시 비밀번호 상태입니다. <Link to="/me">내 정보</Link>에서 비밀번호를 변경하세요.</div>}
       <main id="main" className="page" key={pathname.split('/').slice(0, 3).join('/')}><Outlet /></main>
       <Footer />
-    </>
+    </ProfileProvider>
   )
 }

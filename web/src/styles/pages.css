@@ -399,3 +399,44 @@ label.chk__row:hover { background: var(--surface-2); }
 .signup-done { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--success-soft); color: var(--success); margin-bottom: var(--s-4); }
 
 .danger-zone { border-color: var(--danger); }
+
+.form-sec { margin: var(--s-4) 0 0; padding-top: var(--s-4); border-top: 1px solid var(--border); font-size: var(--fs-lg); display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px var(--s-3); margin: 0; font-size: var(--fs-sm); }
+.dl dt { color: var(--text-muted); } .dl dd { margin: 0; }
+
+/* 게시글 사진 첨부 */
+.imgpick__list { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.imgpick__item { position: relative; margin: 0; width: 110px; height: 110px; border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--border); }
+.imgpick__item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.imgpick__x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .65); color: #fff; line-height: 1; cursor: pointer; }
+.imgpick__add { width: 110px; height: 110px; border: 1px dashed var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--text-muted); cursor: pointer; }
+.imgpick__add:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--s-3); margin: var(--s-5) 0; }
+.gallery button { padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface-2); cursor: zoom-in; }
+.gallery img { width: 100%; height: 160px; object-fit: cover; display: block; }
+.lightbox img { max-width: 100%; max-height: 70vh; display: block; margin: 0 auto; border-radius: var(--r-md); }
+.card-thumb { width: 100%; height: 140px; object-fit: cover; border-radius: var(--r-md); margin-bottom: var(--s-3); }
+
+/* 프로필 모달 / 사람 링크 */
+.userlink { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; text-align: left; }
+.userlink:hover, .userlink:focus-visible { color: var(--accent); text-decoration-style: solid; }
+.avatar-btn { background: none; border: 0; padding: 0; border-radius: 50%; cursor: pointer; display: inline-flex; flex: none; }
+.avatar-btn:hover .avatar, .avatar-btn:focus-visible .avatar { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prof__head { display: flex; align-items: center; gap: var(--s-4); }
+.prof__name { font-size: var(--fs-xl); margin: 0; }
+.prof__bio { margin: var(--s-4) 0 0; color: var(--text-muted); font-style: italic; }
+.prof .dl { margin-top: var(--s-4); }
+.prof__sec { margin: var(--s-5) 0 var(--s-2); }
+.prof__intro { margin: 0; white-space: pre-wrap; word-break: break-word; }
+
+/* 활동 사진 모음(갤러리·스터디) */
+.photowall__add { padding: var(--s-4); margin-bottom: var(--s-5); }
+.photowall { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-3); margin: var(--s-4) 0; }
+.photowall__item { position: relative; margin: 0; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface-2); }
+.photowall__item > button:first-child { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.photowall__item img { width: 100%; height: 180px; object-fit: cover; display: block; }
+.photowall__item figcaption { padding: var(--s-2) var(--s-3); font-size: var(--fs-sm); color: var(--text-muted); }
+
+/* 내 활동 목록 */
+.actlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.actlist li { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; font-size: var(--fs-sm); }

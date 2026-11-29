@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { UserAvatar, UserLink } from '../components/Profile.jsx'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { ACCEPT, safeHttpUrl, validateFile } from '../lib/upload.js'
@@ -6,7 +7,7 @@ import Comments from '../components/Comments.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { LMS_BASE } from '../config/nav.js'
 import { STUDY_ROLE_LABEL, canStudy } from '../config/study.js'
-import { Avatar, Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, Select, Skeleton, Tag, Textarea, fmtDate, fmtSize, timeAgo, useAsync, useToast } from '../components/ui/index.jsx'
+import { Avatar, Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, PhotoWall, Select, Skeleton, Tag, Textarea, fmtDate, fmtSize, timeAgo, useAsync, useToast } from '../components/ui/index.jsx'
 
 function CreateStudyModal({ onClose, onDone }) {
   const toast = useToast()
@@ -185,7 +186,7 @@ function StudyMembers({ s, onChange }) {
         <ul className="smem">
           {[mentor, ...mentees].filter(Boolean).map((m) => (
             <li key={m.key} className="smem__row">
-              <Avatar userId={m.userId} name={m.name} /><span className="smem__n">{m.name}{m.userId === user.id && <span className="faint"> (나)</span>}</span>
+              <UserAvatar id={m.userId} name={m.name} /><span className="smem__n"><UserLink id={m.userId} name={m.name} />{m.userId === user.id && <span className="faint"> (나)</span>}</span>
               <Tag tone={m.role === 'mentor' ? 'accent' : undefined}>{STUDY_ROLE_LABEL[m.role]}</Tag>
               {manage && m.role === 'mentee' && <Button size="sm" variant="danger" onClick={() => confirm(`${m.name} 님을 스터디에서 방출할까요?`) && run(() => api.studyRemoveMember(s.id, m.key), '방출했어요')}>방출</Button>}
             </li>))}
@@ -239,7 +240,7 @@ function StudyMembers({ s, onChange }) {
 
 export function StudyDetail() {
   const { id } = useParams()
-  const { role } = useAuth()
+  const { user, role } = useAuth()
   const toast = useToast()
   const { loading, data: s, reload } = useAsync(() => api.study(id), [id])
   const counts = useAsync(() => api.commentCounts(`week:${id}:`), [id])
@@ -288,11 +289,19 @@ export function StudyDetail() {
                 })}
               </ol>
             )}
+          <div style={{ marginTop: 'var(--s-8)' }}>
+            <h2 style={{ fontSize: 'var(--fs-xl)', marginBottom: 'var(--s-4)' }}>활동 사진 <span className="faint mono" style={{ fontSize: 'var(--fs-sm)' }}>{(s.photos || []).length}장</span></h2>
+            <PhotoWall photos={s.photos || []} canAdd={role === 'admin' || !!s.myRole}
+              canDelete={(p) => role === 'admin' || s.myRole === 'mentor' || p.authorId === user?.id}
+              onAdd={async (d) => { await api.studyPhotoAdd(s.id, d); reload() }}
+              onDelete={async (p) => { try { await api.studyPhotoDelete(s.id, p.id); reload() } catch (e) { toast(e.message, 'danger') } }}
+              empty={s.myRole || role === 'admin' ? '스터디 활동 사진을 올려 보세요.' : '아직 올라온 활동 사진이 없어요.'} />
+          </div>
         </section>
         <aside className="stack">
           <Card><h3 style={{ marginBottom: 'var(--s-3)' }}>정보</h3>
             <dl className="stack" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>
-              <div className="row row--between"><dt className="muted">멘토</dt><dd style={{ margin: 0 }}>{s.mentor}</dd></div>
+              <div className="row row--between"><dt className="muted">멘토</dt><dd style={{ margin: 0 }}><UserLink id={s.members.find((m) => m.role === 'mentor')?.userId} name={s.mentor} /></dd></div>
               <div className="row row--between"><dt className="muted">기간</dt><dd style={{ margin: 0 }} className="mono">{s.period}</dd></div>
               <div className="row row--between"><dt className="muted">상태</dt><dd style={{ margin: 0 }}>{s.status === 'open' ? '진행 중' : '종료'}</dd></div>
             </dl></Card>

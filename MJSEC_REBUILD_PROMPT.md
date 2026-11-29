@@ -1,10 +1,153 @@
-# MJSEC 통합 홈페이지 재구성 프롬프트
+# MJSEC 통합 홈페이지 — 에이전트 작업 프롬프트 (서버 이전·수정용)
 
-> 이 파일 전체를 코딩 에이전트에게 첫 메시지로 전달한다.
-> 이번 단계는 **기능·구조 우선**이다. 디테일한 비주얼 디자인은 다음 단계에서 한다.
-> 단, 디자인 교체가 쉽도록 **디자인 토큰 + 공용 레이아웃 구조**만 먼저 잡는다.
+> **사용법**: 이 파일 전체를 코딩 에이전트의 첫 메시지로 전달하면 된다. 에이전트는 **Part 1(현재 상태)** 을 먼저 읽고, 사용자가 시키는 일(서버 이전·기능 수정·버그 수정·보안 보강)을 **Part 2(작업 규칙)** 에 따라 수행한다.
+> **Part 3(부록)** 은 최초 요구사항 원문이다(이미 프론트엔드로 구현 완료). 새 기능을 설계할 때 참고만 한다.
+> 더 자세한 내용: `README.md`(기능·권한 표), `docs/00-current-state.md`(기능별 구현 기록), `docs/20-backend-security-spec.md`(서버 이전 보안 체크리스트).
 
 ---
+
+# Part 1. 현재 상태 (사실)
+
+## 1-1. 한 줄 요약
+명지대 정보보안 동아리 MJSEC의 **홍보 + LMS + 위키 통합 SPA**가 `web/` 에 **완성**되어 있다. 단, **서버가 없다**: 모든 데이터와 권한 검사가 브라우저 안(`web/src/lib/api.js`, localStorage `mjsec.mock.v1`)에서 돌아가는 **mock** 이다. 그래서 **공개 배포 전에 같은 규칙을 서버에서 다시 구현**해야 한다(= 이 프롬프트의 주 임무).
+
+- 스택: React 19 · Vite 7 · react-router-dom 7 · JS/JSX · `marked` + `DOMPurify`. 백엔드 없음.
+- 로그인한 사람의 권한은 `api.js` 의 `me()`(세션 id → DB 사용자 재조회), `gate()`(메뉴 접근), `need()`(조건 검사)로 판단한다.
+- 기존 운영 사이트(mjsec.kr, wiki.mjsec.kr, GitHub `MJSEC-MJU/*`)의 백엔드 스택은 **확인되지 않았다**. 가정하지 말고 사용자에게 묻는다(Part 2 첫 단계).
+
+## 1-2. 저장소 지도
+```
+web/
+  src/
+    App.jsx                 라우트 표(가드 포함). 새 페이지는 여기 + config/nav.js
+    config/nav.js           메뉴·접근 레지스트리(NAV_ITEMS, canAccess, children 소주제 메뉴)
+    config/grade.js         등급(창립자/회장/부회장/운영진/정회원/준회원/신입부원/졸업생), 계급(rankOf), 기수 계산, 졸업생 권한 목록
+    config/study.js project.js wargame.js site.js   기능별 역할·권한·상수
+    lib/api.js              ★ 모든 데이터·권한 로직(= 이전해야 할 "서버"). 약 1,500줄
+    lib/upload.js           업로드 검증·이미지 축소(클라이언트)
+    auth/AuthContext.jsx    로그인 상태, Guard
+    components/             ui(공용 UI·Markdown·PhotoWall), layout(상단 nav·푸터), Profile(프로필 모달), Comments
+    pages/                  Landing, Boards(공지/선배글/자유), Library, Study, Project, Wargame, Wiki, Misc(소개·명예의 전당·입부·로그인·내 정보·관리)
+    data/wiki.json          wiki.mjsec.kr 에서 이전한 정적 위키 원본(편집분은 DB 덧씌움)
+  tests/                    ★ 시나리오 테스트(npm test). 아래 1-4 참고
+docs/                       00-current-state.md, 20-backend-security-spec.md
+MJSEC_REBUILD_PROMPT.md     이 파일
+```
+- `_legacy/`(기존 레포 사본)는 git 에 올리지 않는다.
+
+## 1-3. 실행·검증 명령 (`web/` 에서)
+```
+npm install
+npm run dev        # 개발 서버. 데모 계정으로 모든 기능을 눌러볼 수 있다
+npm run build      # 운영 빌드(vite). PROD 에서는 데모 계정 없이 시작 → 첫 접속 때 창립자 계정 생성 화면
+npm test           # 시나리오 테스트 전부(약 900건, 1~2분). 실패하면 종료 코드 1
+```
+- 데모 계정은 **개발 빌드 또는 `VITE_DEMO=1`** 일 때만 생긴다. 아이디/비밀번호: `founder/founder1234`(창립자), `president/president1234`(회장), `vice/vice1234`(부회장), `admin/admin1234`(운영진), `member/member1234`(정회원), `member2`·`member3`(준회원·신입, 같은 비밀번호 `member1234`), `alumni/alumni1234`(졸업생). **운영 서버에는 절대 만들지 말 것.**
+- 테스트 구성: `tests/perm_01~15.mjs`(권한·기능 시나리오, Node 에서 `api.js` 를 직접 호출), `markdown.mjs`(XSS·외부 리소스 차단), `smoke.mjs`(jsdom 으로 주요 화면 렌더, 콘솔 에러 0 확인). `tests/hooks.mjs`·`register.mjs` 는 Node 가 `wiki.json` 을 읽게 하는 테스트 전용 로더.
+- **테스트는 서버 이전의 인수 기준**이다(아래 2-3).
+
+## 1-4. 구현된 기능 (모두 `/lms/*` 는 부원 전용)
+| 영역 | 내용 |
+|---|---|
+| 공개 | 랜딩(오늘의 보안뉴스), 소개(회장단 수정 가능 + **활동 사진 갤러리** 탭), 명예의 전당(운영진 이상 등록·수정·삭제), 입부 신청, 위키(열람 누구나) |
+| 입부 신청 | 신청 = LMS 계정 생성 + 위키 프로필 자동 게시. 기수·모집 기간·입부 문구는 회장단이 관리, 라운드별 `instant`(즉시 가입)/심사 후 가입 |
+| LMS | 공지(탭: 동아리 공지·CTF·보안 채용공고·부트캠프), 자유게시판, 자료실, 스터디(커리큘럼·과제·멘토/멘티·**활동 사진**), 프로젝트(PM/PL/팀원·주간 보고서), WARGAME(링크+플래그 제출·스코어보드), 선배의 한마디(졸업생), 댓글, 모든 게시판 사진 첨부 |
+| 계정 | 등급 자동 산정(가입 학기 기준 신입→준회원→정회원), 회장단 권한 위임, 부회장 임명, 창립자 지정·이전, 졸업생 권한 부여, **추방/복권**, **비밀번호 초기화**, **회원 탈퇴**, 프로필 편집(학과·한줄소개·GitHub·**링크 6개**), **내 활동**(참여 스터디·프로젝트), 프로필 모달(어디서든 이름 클릭) |
+| 위키 | 신입부원·졸업생은 본인 문서만, 나머지는 자유 편집. 기수·학기 관리는 회장단 |
+
+## 1-5. 권한 모델 (서버가 반드시 같은 결과를 내야 하는 규칙)
+- **role**: `member`(등급은 가입 학기로 자동: 신입 1학기·준회원 2학기·정회원 3학기 이상), `alumni`(관리자가 부여한 기능만), `admin`(운영진 이상). 가입 상태용 `pending`/`rejected`, 계정 종료용 `expelled`/`withdrawn`.
+- **직책(`post`)**: `founder`·`president`·`vice`. 모두 `role: admin`. **계급(rankOf)**: 창립자=회장 3 > 부회장 2 > 운영진 1 > 그 외 0.
+- **등급 부여·비밀번호 초기화·추방은 "자기보다 낮은 계급"에게만.** 자기 자신 불가. 창립자·회장은 변경·추방 불가(회장은 위임 API 로만, 창립자는 이전 API 로만).
+  - 운영진 → 정회원·준회원·신입부원·졸업생 부여 / 부회장 → +운영진 / 회장·창립자 → +부회장. 운영진 권한 부여는 부회장 이상 전용.
+  - 추방: 운영진→부원·졸업생, 부회장→운영진까지, 회장·창립자→부회장까지. 복권은 회장·부회장·창립자.
+  - 회장 위임(회장)·회장 지정(창립자), 부회장 임명·해임(회장·창립자), 창립자 이전(창립자).
+- **회장단(`isLeader`: 회장·부회장·창립자)** 전용: 모집 공고(기수·문구), 위키 기수·학기, 소개 수정, 복권.
+- **운영진 이상**: 공지 작성·삭제, 명예의 전당, 위키 문서 삭제, 스터디 개설·멘토 지정·커리큘럼, 과제 등록·채점, 선배글 승인, 사용자·등급 관리, 사진 삭제.
+- **부원**: 자유게시판·자료실·프로젝트·워게임 작성, 자기 글 수정·삭제, 스터디는 참여자만 제출·사진.
+- **졸업생**: 기본 LMS 불가. 관리자가 부여한 기능(`alumniWrite, alumni, notice, free, library, study, project, wargame, wikiEdit`)만.
+- **위키 편집**: 신입부원·졸업생은 본인 문서만(서버 강제), 나머지 자유.
+- 프론트 가드(`App.jsx`·`nav.js`)는 UX 용이다. **권한은 항상 서버가 결정**한다.
+
+## 1-6. 데이터 모델 (`api.js` 의 DB 컬렉션 → 서버 테이블 후보)
+`users`(id, username, pwHash, name, role, post, presidentTerm, terms, gen, studentNo, dept, bio, github, links[], photo, joinedAt, gradeSet, grants[], wikiPath, mustChangePw, expelled* …), `recruit.rounds`/`recruit.applications`, `notice`·`free`·`alumni`(게시글: category, org, deadline, link, images[], pinned, important, status), `comments`(target 문자열 `board:id`·`week:studyId:weekId`·`project:id`·`progress:id`·`wargame:id`), `library`, `studies`(members[], weeks[], photos[]), `studyJoins`, `assignments`, `submissions`, `projects`(members[]), `projectApps`, `progress`(주간 보고서), `wargame`(challenges/solves/attempts), `hof`, `about`, `gallery`, `wikiEdits`(pages·deleted·gens), `sources`·`news`, `loginFails`, `applyLog`. 이미지는 data URL(JPG/PNG/WEBP, 장당 200KB, 게시글 3장·한 번에 갤러리 10장) → 서버에서는 객체 저장소 URL 로 바꾼다.
+
+## 1-7. API 계약 = `api.js` 의 공개 함수
+각 함수가 곧 엔드포인트 후보다(권한은 함수 안 `gate/need/assignGrade` 가 정의). 이전 시 **함수 이름·인자·반환 형태를 유지**하면 프론트·테스트를 거의 그대로 쓸 수 있다.
+- 인증·계정: `login logout refreshMe updateProfile changePassword myActivity withdrawMe needsSetup setupFounder resetPassword`
+- 등급·직책: `users setGrade setRole appointVice transferPresidency transferFounder setGrants expelUser expelledList reinstateUser`
+- 입부: `recruitInfo recruitApply recruitRoundList recruitRoundSave recruitRoundDelete applications setApplication`
+- 게시판: `boardList boardGet boardSave boardDelete alumniApprove pendingAlumni` (board = notice|alumni|free), `commentList commentCounts commentAdd commentDelete`
+- 자료·스터디: `libraryList libraryAdd libraryView`, `studies study studyCreate studySetMentor studyApply studyJoins studyInvitable studyInvite studyCancelInvite studyDecide myStudyInvites studyRespond studyRemoveMember studyLeave studyMentorCandidates saveCurriculum assignments createAssignment submit feedback studyPhotoAdd studyPhotoDelete`
+- 프로젝트: `projectList projectGet projectCreate projectUpdate projectDelete projectApply projectApplications projectDecide projectSetRole projectRemoveMember projectLeave myApplications progressList progressFeed progressMatrix progressSave progressToggle progressGet progressDelete`
+- 워게임: `wargameList wargameGet wargameCreate wargameUpdate wargameDelete wargameSubmit wargameScoreboard` (플래그는 해시로만 저장, 클라이언트에 절대 내리지 않음)
+- 위키: `wikiTree wikiGet wikiMyAccess profileGet wikiSave wikiGenSave wikiGenDelete wikiDelete`
+- 공개 콘텐츠: `hof hofGet hofSave hofDelete aboutGet aboutSave galleryList galleryAdd galleryDelete newsToday sources toggleSource`
+
+## 1-8. 이미 고친 보안 문제 (서버에서도 같은 동작이어야 함 — 테스트가 증명)
+과제 제출 점수 주입·비참여자 제출, 자료실 필드 주입·목록 오염, 위키 기수·경로 위조·객체 본문, 댓글 대상 위조, 비로그인 조회수, 로그인 무제한 시도(5회 후 잠금), 평문/약한 해시(→PBKDF2, 버전 표기), 세션 만료, Markdown 외부 이미지·영상 추적, 입부 신청서 위키 링크·HTML 스팸, 임시 비밀번호 강제 변경, 추방·탈퇴 세션 즉시 무효.
+
+## 1-9. 알려진 한계 (서버에서 반드시 해결)
+1. **모든 검사가 클라이언트**라 개발자도구로 우회 가능 → 이 프롬프트의 핵심 과제.
+2. 가입: 메일 인증·캡차·IP 제한·학번 소유 확인 없음(즉시 가입 모드면 누구나 부원이 됨).
+3. 워게임 점수: 계정 다중 생성으로 조작 가능(가입 정책이 해결).
+4. 파일 업로드는 이름만 저장(실제 파일 저장·검사 없음), 사진은 DB 안 base64.
+5. 감사 로그·백업·알림 없음. 계정 탈취 대응은 비밀번호 초기화·추방뿐.
+
+---
+
+# Part 2. 작업 규칙 (에이전트 행동 지침)
+
+## 2-1. 시작 순서
+1. **코드를 바꾸기 전에** 사용자에게 한 번에 묻는다(아래 2-5). 스택을 추측하지 않는다.
+2. `npm install && npm test && npm run build` 로 **기준선**(전부 통과)을 확인하고 보고한다.
+3. 작업 계획을 단계별로 제시하고 승인받은 뒤 구현한다. 파괴적 변경(DB 마이그레이션 실행, 운영 서버 설정)은 스크립트로 만들고 **실행 전 확인**을 받는다.
+
+## 2-2. 서버 이전 권장 단계
+- **S1 스키마·마이그레이션**: 1-6 의 컬렉션을 테이블로. 번호 붙은 마이그레이션 + 백업·롤백 절차. 기존 LMS 데이터(사용자·스터디·과제·제출물)는 **보존**(Part 3 의 데이터 보존 원칙).
+- **S2 인증**: argon2id(+pepper), HttpOnly·Secure·SameSite 쿠키 세션 또는 짧은 JWT+회전 리프레시, 서버 저장 세션(추방·탈퇴·비밀번호 변경 시 전부 폐기), 로그인 잠금(아이디+IP), 임시 비밀번호 상태에서는 비밀번호 변경 API 외 차단. 기존 PBKDF2 해시(`pbkdf2$횟수$salt$해시`)와 옛 sha256 은 로그인 때 점진 교체.
+- **S3 권한·검증 포팅**: `api.js` 의 각 함수를 엔드포인트로 옮기고 `gate/need/assignGrade/rankOf` 를 **서버 한 곳**(미들웨어/정책 모듈)에 둔다. 요청 본문은 스키마(허용 필드 목록)로 검증하고 알 수 없는 필드는 버린다(작성자·점수·상태·소유자는 서버가 정함).
+- **S4 프론트 연결**: `lib/api.js` 를 **같은 함수 시그니처의 HTTP 클라이언트**로 교체(mock 은 `lib/api.mock.js` 로 보존). 화면 코드는 건드리지 않는 것이 목표.
+- **S5 업로드**: 객체 저장소+서명 URL, 확장자·MIME·매직바이트 검사, 바이러스 검사, EXIF 제거, 사용자별 용량 제한. 사진 base64 → URL 일회성 마이그레이션.
+- **S6 가입 보호**: 학교 메일 인증 또는 심사, 캡차, IP 제한, 학번 소유 확인. 공개 서버 기본값은 "심사 후 가입".
+- **S7 위키·정적 데이터**: `data/wiki.json` 을 DB 로, `wiki-assets` 를 저장소로. 위키 열람은 공개, 서버에서도 저장 시 Markdown 정화(DOMPurify 와 동일 정책).
+- **S8 운영**: nginx(경로 라우팅·구 경로 301: `/lms/home`→`/` 등), docker-compose, `.env.example`, 감사 로그(등급 변경·추방·초기화·이전·삭제), 백업·복구, 보안 헤더(CSP·HSTS), 에러 로깅(개인정보 제외).
+
+## 2-3. 인수 기준 (이게 통과해야 "이전 완료")
+- `tests/perm_*.mjs` 의 모든 시나리오가 **서버를 거쳐도 같은 결과**: 권장 방법은 `tests/` 가 import 하는 `api` 를 HTTP 클라이언트로 바꿔 같은 파일을 테스트 서버에 대해 실행하는 것(테스트는 `localStorage` 대신 서버 DB 를 초기화하는 픽스처를 쓰도록만 고친다). 권한 기대값(상태코드 401/403/404/409/429)은 바꾸지 않는다.
+- 우회 시도 재현: 위조 세션·남의 id 로 변경·필드 주입·없는 대상 접근이 전부 거부.
+- 프론트 `npm run build` 성공, `tests/smoke.mjs`(화면 렌더) 통과.
+
+## 2-4. 하지 말 것
+- 기존 동작하는 코드를 이유 없이 재작성(스택 교체 포함) 금지. 화면 코드는 API 교체 외에는 최소 수정.
+- 시크릿·API 키·개인정보(학번·연락처 포함)를 코드·커밋·프론트 번들·로그에 넣지 말 것. `.env*` 는 올리지 않는다.
+- 프론트 가드만으로 권한 처리 금지. 클라이언트가 보낸 역할·소유자·점수·상태 값을 신뢰 금지.
+- 데모 계정(알려진 비밀번호)을 운영에 만들지 말 것.
+- 사용자 승인 없이 운영 DB/서버에 직접 파괴적 변경 금지.
+- 뉴스 기사 전문 저장·전재 금지.
+
+## 2-5. 사용자에게 먼저 확인할 것
+1. 서버 스택/호스팅(기존 `MJSEC_LMS_BACK` 이 무엇인지, 새로 만들지 이어 쓸지), DB 종류.
+2. 가입 정책: 즉시 가입 유지? 학교 메일 인증 가능?
+3. 위키: 정적 JSON 이전 vs 기존 wiki.mjsec.kr 엔진 연동.
+4. 파일 저장소(로컬 디스크/S3 계열)와 용량 한도.
+5. 도메인·HTTPS·배포 환경(docker 여부).
+6. 개인정보 보유기간·파기 정책(이미 탈퇴 시 파기 구현됨, 기간 정책 문구 필요).
+
+## 2-6. 커밋·푸시 규칙 (사용자 지시)
+- 푸시는 **사용자가 요청할 때만** 한다. 커밋 작성자는 `Leeseunghwan <268766155+tortoiese@users.noreply.github.com>` 한 명이다(개인 이메일 금지). 커밋 메시지·파일에 AI/자동화 도구 표기나 공동 작성자(co-author) 트레일러 줄을 넣지 않는다. 전역 git 설정은 바꾸지 않고 명령 단위(`-c`, 환경변수)로 지정한다.
+- 올리기 전에 비밀·개인정보·공동 작성자 문구를 검색하고, 푸시 후 원격 기여자 목록을 확인한다.
+
+## 2-7. 첫 응답 형식
+작업 시작 전 아래만 간단히 보고한다: (1) 기준선(`npm test`/`build` 결과), (2) 확인이 필요한 질문(2-5), (3) 제안 단계와 예상 변경 파일, (4) 위험 요소.
+
+---
+
+# Part 3. 부록 — 최초 요구사항 원문 (프론트엔드는 구현 완료)
+> 아래는 처음에 전달했던 재구성 프롬프트다. 라우트·접근 정책·비기능 요구의 **배경**으로만 읽는다. "Phase 0~6" 중 프론트 부분은 완료되었고, 백엔드·배포 관련 항목(데이터 보존, nginx, 마이그레이션, 로깅)은 위 Part 2 로 이어진다.
+
+
+### 원문 시작 (이 아래 `##` 번호는 원문 그대로)
 
 ## 0. 역할과 목표
 
@@ -199,6 +342,13 @@ export const NAV_ITEMS = [
 - 완료 기준: 운영진이 과제 생성 → 부원 제출 → 운영진 피드백까지 한 흐름이 동작.
 
 ### Phase 5.5 — 프로젝트 `/lms/project` (확정 요구사항)
+- **입부 신청 = 계정 생성 + 위키**: 입부 신청서 하나에 지원 정보·LMS 아이디/비밀번호·위키 프로필(개요·MBTI·관심분야 등)을 받는다. 공고(기수)별로 *즉시 가입*(신청 즉시 계정 활성화 + 해당 기수 위키 게시, 자동 로그인) 또는 *심사 후 가입*(합격 시 활성화 + 위키 게시)을 선택한다. 모집 공고(기수·입부 문구·기간)와 위키 기수·학기 관리는 회장·부회장·창립자가 한다. 위키에는 연락처·학번·지원 동기를 절대 싣지 않고 공개 동의를 필수로 받는다.
+- **명예의 전당 편집**: 운영진 이상이 기록을 등록·수정·삭제(대회·연도·순위·팀·팀원·설명·상세·사진). **소개 페이지 수정**은 회장·부회장(및 창립자)만.
+- **사진 첨부**: 게시판(공지·자유·선배의 한마디)·프로젝트 주간 보고서·위키 문서에 사진을 최대 3장 첨부(브라우저에서 축소 + 서버 재검증).
+- **프로필 모달**: 이름·아바타가 보이는 모든 곳에서 눌러 소개글·간단한 정보를 모달로 보고 위키 프로필 링크로 이동(계정↔위키 연동). 민감 정보는 제외.
+- **위키 편집 범위**: 신입부원·졸업생은 본인 문서만, 준회원 이상·운영진은 자유(서버에서 강제).
+- **자유게시판**: `/lms/free` — 부원 누구나 읽기·쓰기·댓글, 수정은 작성자, 삭제는 작성자·운영진.
+- **창립자**: 회장과 동등한 최상위 권한의 별도 등급. 등급 부여는 계급 규칙(자기보다 낮은 계급·등급만)을 따른다.
 - **회원가입·등급**: `/signup` 으로 누구나 **가입 신청**(아이디·학번 중복 검사, 비밀번호 정책, 개인정보 동의)하되 **운영진 승인 후에만 가입이 완료**(로그인 가능)된다. 승인된 학기 = **신입부원**, 다음 학기 = **준회원**, 그다음부터 = **정회원**(1학기 3~8월 / 2학기 9~2월, `joinedAt` 으로 자동 계산). **운영진·졸업생은 별도 등급**이며 가입으로 만들 수 없다. 운영진이 기존 계정을 졸업생으로 전환하면, 졸업생은 **운영진이 개별 부여한 기능**(선배의 한마디 작성·열람, 공지, 자료실, 스터디, 프로젝트, 워게임, 위키 편집) 범위 안에서만 동작한다. **회장·부회장 등급**: 회장은 최상위로 운영진 권한을 전부 갖고, 부회장 임명과 회장 권한 위임이 가능하다. 운영진 권한 부여·회수는 회장·부회장 고유 권한이다. 회장 권한은 버튼 한 번으로 다음 회장에게 전부 위임할 수 있고, 위임한 사람은 프로필에 `N기 회장` 직함만 남는다. 프로필 편집(사진·학과·한줄소개·GitHub·비밀번호 변경)은 본인이 한다. 사진은 JPG/PNG/WEBP, 서버에서 재인코딩·메타데이터 제거. 이름·학번 변경은 운영진.
 - (참고) 스터디 멘토 권한은 위 Phase 5 항목, 입부 신청 버튼은 **로그인하면 모든 화면(내비·푸터·랜딩·소개)에서 숨긴다**.
 - LMS(부원 전용) 안의 팀 프로젝트 기능. **프로젝트 생성·모집은 부원 누구나 자유롭게, 운영진 허가 없이** 한다. 만든 사람이 PM.

@@ -76,3 +76,39 @@ cd web && npm install && npm run dev   # http://127.0.0.1:5173
 - `setRole`: 운영진 권한 부여·회수는 `isLeader`, 부회장 변경은 `isTop`, 회장은 변경 불가(`transferPresidency` 로만). `appointVice(id|null)`, `transferPresidency(id, {term, formerRole})` 는 회장 전용.
 - 위임 시: 새 회장 `role=admin, post=president, presidentTerm=N`, 이전 회장은 `post` 제거 + `formerRole`(member/alumni) + `terms` 에 `{post:'president', term}` 이력 유지 → `honorTags()` 가 프로필에 'N기 회장' 표시.
 - 데모 시드: `president`(한회장, 10기), `vice`(윤부회장). 기존 `admin` 은 일반 운영진.
+
+## 창립자 · 등급 부여 규칙 · 자유게시판 · 입부 신청 통합 · 모집 공고 · 위키 기수 관리
+- **창립자**: `post: 'founder'`(role=admin). `rankOf` 3 = 회장과 동일 계급. `isTop`/`isLeader` 에 포함되어 부회장 임명·모집 공고·위키 기수 관리·회장 지정·운영진 권한 부여가 가능하다. 창립자 등급은 창립자만 부여, 회수 불가.
+- **등급 부여**: `assignGrade` 한 곳에서 규칙 강제(자기보다 낮은 계급의 계정만, 자기보다 낮은 등급만). `setGrade`/`setRole`/`appointVice` 가 모두 이 함수를 쓴다. 정회원·준회원·신입부원 직접 지정은 `gradeSet {n, at}` 로 저장(가입일 불변, 이후 학기에 자연 승급).
+- **자유게시판** `/lms/free`: 게시판 엔진 설정 `BOARDS.free`(writeRole 'any', authorEdit, comments). 게시판 이름 허용 목록(`BOARD_KEYS`)과 저장 필드 허용 목록(`boardClean`)으로 키·필드 주입 차단. 작성자 수정/삭제, 삭제 시 댓글 정리.
+- **입부 신청 통합**: `recruitApply` 가 계정(user) + 신청서(application: 지원 정보·위키 프로필)를 함께 만든다. 별도 회원가입(`/signup`)은 `/recruit` 로 리다이렉트. 공고(`recruit.rounds[]`)의 `instant` 가 true 면 신청 즉시 `role=member` + 위키 게시 + 자동 로그인, false 면 `role=pending` 으로 대기 → `setApplication(id,'pass')` 에서 활성화 + 위키 게시. `cancel` 은 가입 취소(role=rejected, 위키 문서 삭제).
+- **모집 공고** `recruitRoundSave/Delete/List`(회장·부회장·창립자): 기수(0.5 단위)·제목·입부 문구(Markdown)·기간·마감·즉시/심사. 저장 시 `ensureGen` 으로 위키 기수 항목 자동 생성.
+- **기수 체계**(위키와 동일): `config/grade.js` 의 `genId/genNum/genTerm/recruitGen`. 1기 = 2024년 2학기, 학기마다 +1, 방학 모집 +0.5. 위키 기수 id 는 `5th`, `4-5th`.
+- **위키 기수 관리** `wikiGenSave/wikiGenDelete`(회장·부회장·창립자): 정적 데이터 위에 `wikiEdits.gens`(라벨·학기 덮어쓰기/추가)·`gensDeleted` 를 덧씌운다. `wikiTree` 는 최신 기수가 위로 오도록 정렬.
+- 테스트 메모: Node 로 `api.js` 를 돌릴 때 `wiki.json` 동적 import 에는 JSON 을 ES 모듈로 감싸는 로더 훅이 필요하다(Vite 에서는 불필요).
+
+## 사진 첨부 · 프로필 모달 · 위키 편집 범위
+- **사진 첨부**: `lib/upload.js resizePostImage`(960px JPEG, 장당 200,000자 이하) + `ui ImagePicker/ImageGallery`. 게시글/보고서/위키 문서에 `images: [dataURL]`. API 는 `cleanImages` 로 형식·장수·용량 검증(수정 시 `images` 를 생략하면 기존 유지). 게시판 엔진은 `boardClean` 에서 `images` 를 허용 필드로 처리.
+- **저장 공간 초과**: `save()` 가 `QuotaExceededError` 를 잡아 마지막 저장 상태로 되돌리고(`db` 재로드) 507 오류를 던진다 — 이전에는 실패를 무시해 새로고침하면 글이 사라졌다.
+- **계정↔위키 연결**: 계정에 `wikiPath`(입부 신청·본인 생성 시 설정). `wikiLookup(user)` 는 연결 경로 → 같은 기수 같은 이름 → 전체에서 유일한 같은 이름 순으로 찾는다. `wikiOwner(path)` 는 반대 방향. `profileGet`(로그인 필요, 민감 정보 제외)과 `wikiMyAccess`, `wikiGet` 의 `canEdit`/`ownerId` 가 이를 사용.
+- **프로필 모달**: `components/Profile.jsx` — `ProfileProvider`(AppShell), `UserLink`/`UserAvatar`. 익명(선배글 실명 비공개)·비로그인에서는 링크가 아니라 글자로 보인다.
+- **위키 편집 범위**: `grade.js wikiOwnOnly`(신입부원·졸업생) — `wikiSave` 가 서버측에서 본인 문서만 허용(새 문서는 본인 이름으로 1개, 제목 변경 불가). 준회원 이상·운영진은 자유.
+
+## 명예의 전당 편집 · 소개 수정
+- **명예의 전당**: `hofSave`/`hofDelete`(운영진 이상 = `role: admin`). `hofClean` 이 연도(2000~2100)·이름·순위·팀원(배열 또는 쉼표/줄바꿈 문자열, 20명)·설명·일시·주최·장소·상세(10000자)·사진(3장)을 허용 필드로만 저장. 화면: 목록 `기록 등록` 버튼, 상세 `수정/삭제`, `HofEditor`(`/hall-of-fame/new`, `/:id/edit`).
+- **소개 페이지**: 고정 문구를 `db.about`(소개 문구·핵심 가치 1~6개·활동 분야 12개·동아리 이야기 Markdown·사진)로 옮기고 `aboutGet`(공개)/`aboutSave`(회장·부회장·창립자 = `isLeader`)로 읽고 쓴다. 화면: `About` + `AboutEditor`(`/about/edit`). 수정자·시각은 서버가 기록.
+
+## 활동 사진 (갤러리 · 스터디)
+- **동아리 갤러리**: About 의 `활동 사진` 탭(`/about?tab=gallery`). `galleryList`(공개)/`galleryAdd`(부원·운영진, 한 번에 10장, 총 400장)/`galleryDelete`(본인·운영진 이상). 사진마다 한 건씩 저장하고 공통 설명(100자)을 붙인다.
+- **스터디 활동 사진**: 스터디 상세 하단. `studyPhotoAdd`(해당 스터디 멘토·멘티·운영진, 스터디당 100장)/`studyPhotoDelete`(본인·멘토·운영진).
+- 공용 컴포넌트 `PhotoWall`(여러 장 선택·미리보기·크게 보기·삭제). 사진 검증은 게시판과 같은 `cleanImages`(JPG/PNG/WEBP data URL, 장당 크기 제한, 브라우저에서 자동 축소).
+
+## 공지사항 탭 (동아리 공지 · 보안 채용공고 · 부트캠프)
+- 공지 글에 `category`(club/job/bootcamp) 추가, 기존 글은 club 으로 이전. 채용·부트캠프는 `org`·`deadline`(YYYY-MM-DD)·`link`(http/https 검증)를 저장하고 동아리 공지는 비운다. 작성·수정·삭제는 기존처럼 운영진 이상. 랜딩의 최근 공지는 동아리 공지만 보여준다. 채용·부트캠프 예시 글 2건은 데모 샘플.
+
+## 추방(제명)
+- `expelUser(id, reason)`: 계급 규칙(rankOf(대상) < rankOf(나))으로 운영진→부원·졸업생, 부회장→운영진까지, 회장·창립자→부회장까지. 자기 자신·창립자·회장 불가. `role='expelled'` 로 전환(prevRole/사유/처리자/시각 기록), `me()` 가 null 을 돌려 기존 세션도 즉시 무효, 로그인 403, 스터디·프로젝트 참여 해제(멘토였던 스터디는 '(공석)'). 아이디·학번은 예약 유지(재가입 우회 방지). `expelledList`(운영진 이상), `reinstateUser`(회장·부회장·창립자, 부원으로 복구).
+
+## 프로필 링크·내 활동 / 보안 2차 수정
+- 프로필 `links`(≤6, http/https), `myActivity`, `profileGet` 에 links·activity. Me: 내 활동 카드·링크 편집·회원 탈퇴. 상세 보안 변경은 `docs/20-backend-security-spec.md`.
+- 신규 API: `resetPassword`, `withdrawMe`, `transferFounder`, `needsSetup`/`setupFounder`, `myActivity`.

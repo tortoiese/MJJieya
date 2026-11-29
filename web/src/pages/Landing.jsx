@@ -64,7 +64,7 @@ export default function Landing() {
   // LMS 콘텐츠(공지·선배의 한마디)는 부원(과 운영진이 열람 권한을 준 졸업생)에게만 노출
   const canNotice = canAccess('member', role, user?.grants, 'notice')
   const canAlumni = canAccess('member', role, user?.grants, 'alumni')
-  const notices = useAsync(() => (canNotice ? api.boardList('notice', { size: 3 }) : Promise.resolve(null)), [canNotice])
+  const notices = useAsync(() => (canNotice ? api.boardList('notice', { size: 3, filter: { category: 'club' } }) : Promise.resolve(null)), [canNotice])
   const alumni = useAsync(() => (canAlumni ? api.boardList('alumni', { size: 2 }) : Promise.resolve(null)), [canAlumni])
   return (
     <>

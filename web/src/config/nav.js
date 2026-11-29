@@ -1,3 +1,4 @@
+// children: 항목 안의 소주제(탭). 상단 메뉴 호버 드롭다운과 모바일 메뉴에 바로가기로 보여준다(쿼리 ?tab= 로 해당 탭이 열림).
 // 메뉴 / 라우트 단일 레지스트리. 항목 하나를 추가하면 메뉴·가드·모바일 메뉴에 자동 반영된다.
 // access: public | member | admin | alumniWrite
 //   member      = 현역 부원 + 운영진 (LMS 전체는 무조건 이 등급 이상)
@@ -6,10 +7,11 @@
 export const LMS_BASE = '/lms'
 
 export const NAV_ITEMS = [
-  { key: 'about', group: 'about', label: '소개', desc: 'MJSEC은 어떤 동아리인가요', path: '/about', access: 'public' },
+  { key: 'about', group: 'about', label: '소개', desc: 'MJSEC은 어떤 동아리인가요', path: '/about', access: 'public', children: [{ label: '소개', path: '/about' }, { label: '활동 사진', path: '/about?tab=gallery' }] },
   { key: 'hof', group: 'about', label: '명예의 전당', desc: 'CTF 입상과 수상 기록', path: '/hall-of-fame', access: 'public' },
   { key: 'recruit', group: 'about', label: '입부 신청', desc: '신입 부원 모집', path: '/recruit', access: 'public', cta: true, guestOnly: true },
-  { key: 'notice', group: 'lms', label: '공지사항', desc: '동아리 소식과 일정', path: `${LMS_BASE}/notice`, access: 'member' },
+  { key: 'notice', group: 'lms', label: '공지사항', desc: '동아리 소식과 일정', path: `${LMS_BASE}/notice`, access: 'member', children: [{ label: '동아리 공지', path: `${LMS_BASE}/notice` }, { label: 'CTF', path: `${LMS_BASE}/notice?tab=ctf` }, { label: '보안 채용공고', path: `${LMS_BASE}/notice?tab=job` }, { label: '부트캠프', path: `${LMS_BASE}/notice?tab=bootcamp` }] },
+  { key: 'free', group: 'lms', label: '자유게시판', desc: '부원끼리 자유롭게 이야기하는 공간', path: `${LMS_BASE}/free`, access: 'member' },
   { key: 'library', group: 'lms', label: '자료실', desc: '세미나·학습 자료', path: `${LMS_BASE}/library`, access: 'member' },
   { key: 'study', group: 'lms', label: '스터디', desc: '커리큘럼과 과제 제출', path: `${LMS_BASE}/study`, access: 'member' },
   { key: 'project', group: 'lms', label: '프로젝트', desc: '팀 프로젝트 모집 · 주차별 진행 현황', path: `${LMS_BASE}/project`, access: 'member' },
@@ -31,6 +33,8 @@ export const HIDDEN_ROUTES = [
   { key: 'assignments', path: `${LMS_BASE}/study/:id/assignments`, access: 'member' },
   { key: 'me', path: '/me', access: 'user' },
   { key: 'admin', path: '/admin', access: 'admin' },
+  { key: 'hof-new', path: '/hall-of-fame/new', access: 'admin' },
+  { key: 'hof-edit', path: '/hall-of-fame/:id/edit', access: 'admin' },
 ]
 
 // 기존 mjsec.kr/lms/home 등 구 경로 → 새 경로 (nginx 301 과 동일한 매핑, 클라이언트 폴백)

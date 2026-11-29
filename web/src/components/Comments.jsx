@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { UserAvatar, UserLink } from './Profile.jsx'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -46,10 +47,10 @@ export default function Comments({ target, onChange, compact, canModerate }) {
             const mine = user?.id === c.userId
             return (
               <li key={c.id} className="cmt__item">
-                <Avatar userId={c.userId} name={c.author} />
+                <UserAvatar id={c.userId} name={c.author} />
                 <div className="cmt__main">
                   <div className="cmt__meta">
-                    <b>{c.author}</b>{r && <Tag tone={r[1]}>{r[0]}</Tag>}<time>{timeAgo(c.createdAt)}</time>
+                    <b><UserLink id={c.userId} name={c.author} /></b>{r && <Tag tone={r[1]}>{r[0]}</Tag>}<time>{timeAgo(c.createdAt)}</time>
                     {(mine || user?.role === 'admin' || canModerate) && <button className="cmt__del" onClick={() => remove(c.id)} aria-label="댓글 삭제"><Icon name="trash" size={14} /></button>}
                   </div>
                   <p className="cmt__body">{c.body}</p>

@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { photoOf } from '../../lib/api.js'
+import { PHOTO_BATCH_MAX, POST_IMG_MAX, resizePostImage } from '../../lib/upload.js'
 
 export const Icon = ({ name, size = 18 }) => {
   const p = {
@@ -131,8 +132,18 @@ export function Markdown({ text, className = '' }) {
   const html = useMemo(() => {
     if (!purifyReady) {
       purifyReady = true
+      // 외부 서버에서 이미지·영상을 불러오면 열람자의 IP·접속 시점이 추적되므로 같은 사이트(/…)와 data:image 만 허용한다(사진은 첨부 기능으로 올린다).
+      const LOCAL_SRC = /^(\/(?!\/)|data:image\/(jpeg|png|webp);base64,|#)/i
       DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-        if (node.tagName === 'A' && /^https?:\/\//i.test(node.getAttribute('href') || '')) { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noopener noreferrer') }
+        if (node.tagName === 'A') {
+          const h = node.getAttribute('href') || ''
+          if (/^(https?:)?\/\//i.test(h)) { node.setAttribute('target', '_blank') }
+          if (node.getAttribute('target')) node.setAttribute('rel', 'noopener noreferrer')
+        }
+        for (const a of ['src', 'poster', 'srcset', 'href', 'xlink:href']) {
+          if (!['IMG', 'VIDEO', 'AUDIO', 'SOURCE', 'TRACK', 'IMAGE', 'USE', 'FEIMAGE'].includes(node.tagName?.toUpperCase())) break
+          const v = node.getAttribute?.(a); if (v && !LOCAL_SRC.test(v.trim())) node.removeAttribute(a)
+        }
       })
     }
     return DOMPurify.sanitize(marked.parse(text || '', { breaks: true }), PURIFY)
@@ -197,4 +208,93 @@ export function Avatar({ userId, name, photo, size, title, className = '' }) {
   const st = size ? { width: size, height: size, fontSize: Math.round(size * 0.4) } : undefined
   if (src) return <img className={`avatar avatar--img ${className}`} src={src} alt="" title={title} style={st} />
   return <span className={`avatar ${className}`} title={title} style={st}>{(name || '?')[0]}</span>
+}
+
+// 게시글 사진 첨부: 고르면 브라우저에서 줄여(JPEG, 긴 변 960px 이하) 미리보기로 보여 주고, 개별 삭제할 수 있다.
+export function ImagePicker({ value = [], onChange, max = POST_IMG_MAX }) {
+  const toast = useToast()
+  const ref = useRef()
+  const [busy, setBusy] = useState(false)
+  const pick = async (e) => {
+    const files = [...(e.target.files || [])]; e.target.value = ''
+    if (!files.length) return
+    if (value.length + files.length > max) return toast(`사진은 최대 ${max}장까지 첨부할 수 있습니다.`, 'danger')
+    setBusy(true)
+    try { const out = []; for (const f of files) out.push(await resizePostImage(f)); onChange([...value, ...out]) } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) }
+  }
+  return (
+    <div className="imgpick">
+      <div className="imgpick__list">
+        {value.map((src, i) => (
+          <figure key={i} className="imgpick__item"><img src={src} alt={`첨부 사진 ${i + 1}`} /><button type="button" className="imgpick__x" aria-label={`사진 ${i + 1} 삭제`} onClick={() => onChange(value.filter((_, j) => j !== i))}>×</button></figure>
+        ))}
+        {value.length < max && <button type="button" className="imgpick__add" disabled={busy} onClick={() => ref.current?.click()}>{busy ? '처리 중…' : '+ 사진 추가'}</button>}
+      </div>
+      <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={pick} />
+      <div className="faint" style={{ fontSize: 'var(--fs-xs)', marginTop: 6 }}>JPG·PNG·WEBP · 최대 {max}장 · 올리면 자동으로 줄여서 저장돼요</div>
+    </div>
+  )
+}
+
+// 첨부 사진 보기: 썸네일 격자, 누르면 크게 보기
+export function ImageGallery({ images }) {
+  const [open, setOpen] = useState(null)
+  if (!images?.length) return null
+  return (
+    <>
+      <div className="gallery">{images.map((src, i) => <button key={i} type="button" onClick={() => setOpen(src)} aria-label={`사진 ${i + 1} 크게 보기`}><img src={src} alt={`첨부 사진 ${i + 1}`} loading="lazy" /></button>)}</div>
+      {open && <Modal wide title="사진" onClose={() => setOpen(null)} footer={<Button onClick={() => setOpen(null)}>닫기</Button>}><div className="lightbox"><img src={open} alt="첨부 사진 크게 보기" /></div></Modal>}
+    </>
+  )
+}
+
+// 활동 사진 모음: 격자 + 크게 보기 + (권한 있으면) 여러 장 한꺼번에 올리기. 갤러리·스터디가 함께 쓴다.
+//  photos: [{id, src, caption, author, authorId, createdAt}] · canAdd / canDelete(photo) 는 화면용이며 실제 권한은 API 가 검사한다.
+export function PhotoWall({ photos = [], canAdd, canDelete, onAdd, onDelete, empty = '아직 올라온 사진이 없어요.' }) {
+  const toast = useToast()
+  const ref = useRef()
+  const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState([]) // 올리기 전 미리보기
+  const [caption, setCaption] = useState('')
+  const [open, setOpen] = useState(null)
+  const pick = async (e) => {
+    const files = [...(e.target.files || [])]; e.target.value = ''
+    if (!files.length) return
+    if (draft.length + files.length > PHOTO_BATCH_MAX) return toast(`한 번에 최대 ${PHOTO_BATCH_MAX}장까지 올릴 수 있어요.`, 'danger')
+    setBusy(true)
+    try { const out = []; for (const f of files) out.push(await resizePostImage(f)); setDraft((d) => [...d, ...out]) } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) }
+  }
+  const send = async () => {
+    setBusy(true)
+    try { await onAdd({ images: draft, caption }); toast(`사진 ${draft.length}장을 올렸습니다`); setDraft([]); setCaption('') } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) }
+  }
+  return (
+    <div>
+      {canAdd && (
+        <div className="card photowall__add">
+          <div className="imgpick__list">
+            {draft.map((src, i) => <figure key={i} className="imgpick__item"><img src={src} alt={`올릴 사진 ${i + 1}`} /><button type="button" className="imgpick__x" aria-label={`사진 ${i + 1} 빼기`} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>×</button></figure>)}
+            <button type="button" className="imgpick__add" disabled={busy} onClick={() => ref.current?.click()}>{busy ? '처리 중…' : '+ 사진 고르기'}</button>
+          </div>
+          <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={pick} />
+          {draft.length > 0 && (
+            <div className="row" style={{ marginTop: 'var(--s-3)', gap: 'var(--s-2)', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: 200 }}><Input aria-label="사진 설명" maxLength={100} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="설명 (선택, 올리는 사진 모두에 붙어요)" /></div>
+              <Button variant="primary" disabled={busy} onClick={send}>{busy ? '올리는 중…' : `${draft.length}장 올리기`}</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => { setDraft([]); setCaption('') }}>비우기</Button>
+            </div>)}
+          <div className="faint" style={{ fontSize: 'var(--fs-xs)', marginTop: 6 }}>JPG·PNG·WEBP · 한 번에 최대 {PHOTO_BATCH_MAX}장 · 올리면 자동으로 줄여서 저장돼요 (EXIF 위치정보도 제거됩니다)</div>
+        </div>)}
+      {!photos.length ? <p className="faint" style={{ margin: 'var(--s-5) 0' }}>{empty}</p> : (
+        <div className="photowall">
+          {photos.map((p) => (
+            <figure key={p.id} className="photowall__item">
+              <button type="button" onClick={() => setOpen(p)} aria-label={`${p.caption || '활동 사진'} 크게 보기`}><img src={p.src} alt={p.caption || '활동 사진'} loading="lazy" /></button>
+              {p.caption && <figcaption>{p.caption}</figcaption>}
+              {canDelete?.(p) && <button type="button" className="imgpick__x" aria-label="사진 삭제" onClick={() => { if (confirm('이 사진을 지울까요?')) onDelete(p) }}>×</button>}
+            </figure>))}
+        </div>)}
+      {open && <Modal wide title={open.caption || '활동 사진'} onClose={() => setOpen(null)} footer={<Button onClick={() => setOpen(null)}>닫기</Button>}><div className="lightbox"><img src={open.src} alt={open.caption || '활동 사진 크게 보기'} /></div><p className="faint" style={{ marginTop: 'var(--s-3)', fontSize: 'var(--fs-xs)' }}>{open.author} · {fmtDate(open.createdAt)}</p></Modal>}
+    </div>
+  )
 }

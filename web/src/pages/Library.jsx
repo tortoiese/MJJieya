@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { UserLink } from '../components/Profile.jsx'
 import { api } from '../lib/api.js'
 import { ACCEPT, validateFile } from '../lib/upload.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -78,7 +79,7 @@ export default function Library() {
           {sel.kind === 'pdf'
             ? <div className="dropzone" style={{ minHeight: 220, display: 'grid', placeItems: 'center' }}><div><Icon name="file" size={32} /><div style={{ marginTop: 8 }}>PDF 인라인 미리보기 영역</div><div className="faint">{sel.fileName}</div></div></div>
             : <div className="faint mono">{sel.fileName} · {fmtSize(sel.size)}</div>}
-          <div className="faint" style={{ fontSize: 'var(--fs-sm)' }}>{sel.author} · {sel.gen}기 · {fmtDate(sel.createdAt)}</div>
+          <div className="faint" style={{ fontSize: 'var(--fs-sm)' }}><UserLink id={sel.authorId} name={sel.author} /> · {sel.gen}기 · {fmtDate(sel.createdAt)}</div>
         </Modal>)}
       {up && <UploadModal onClose={() => setUp(false)} onDone={reload} />}
     </>

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node tests/run-all.mjs"
   },
   "dependencies": {
     "dompurify": "^3.2.6",
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^31.0.1",
     "vite": "^7.1.0"
   }
 }

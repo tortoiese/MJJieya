@@ -42,3 +42,33 @@ export function resizeProfilePhoto(file, size = 256) {
     img.src = url
   })
 }
+
+// 게시글 사진: 긴 변 960px 이하 JPEG 로 다시 그려 저장 (EXIF 제거 + 용량 축소). 장당 문자 수(POST_IMG_CHARS) 이하가 될 때까지 품질/크기를 낮춘다.
+// ※ 데모는 localStorage(약 5MB)에 저장하므로 작게 줄이고 장수를 제한한다. 실서버에서는 파일(객체) 저장소에 올리고 URL 만 저장한다.
+export const POST_IMG_MAX = 3
+export const POST_IMG_CHARS = 200000
+export const POST_IMG_SRC_MAX = 10 * 1024 * 1024
+export function resizePostImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !PHOTO_TYPES.includes(file.type)) return reject(new Error('JPG·PNG·WEBP 이미지만 올릴 수 있습니다.'))
+    if (file.size > POST_IMG_SRC_MAX) return reject(new Error('사진은 10MB 이하여야 합니다.'))
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      for (const [scale, q] of [[960, 0.78], [960, 0.62], [800, 0.6], [640, 0.55], [480, 0.5]]) {
+        const k = Math.min(1, scale / Math.max(img.width, img.height))
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k))
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height)
+        const out = c.toDataURL('image/jpeg', q)
+        if (out.length <= POST_IMG_CHARS) return resolve(out)
+      }
+      reject(new Error('사진 용량이 너무 커서 줄일 수 없습니다. 더 작은 사진을 올려 주세요.'))
+    }
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이미지를 읽을 수 없습니다.')) }
+    img.src = url
+  })
+}
+
+// 활동 사진(갤러리·스터디): 한 번에 여러 장 올린다. 한 번에 올릴 수 있는 최대 장수.
+export const PHOTO_BATCH_MAX = 10

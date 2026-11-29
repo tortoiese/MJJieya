@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { UserLink } from '../components/Profile.jsx'
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -89,7 +90,7 @@ export function WargameScoreboard() {
         <Table head={['순위', '이름', '해결', '점수', '마지막 해결']}>{data.map((r) => (
           <tr key={r.userId} className={r.userId === user.id ? 'is-me' : ''}>
             <td><span className={`rank rank--${r.rank <= 3 ? r.rank : 'n'}`}>{r.rank}</span></td>
-            <td><b>{r.name}</b>{r.userId === user.id && <span className="faint"> (나)</span>}</td>
+            <td><b><UserLink id={r.userId} name={r.name} /></b>{r.userId === user.id && <span className="faint"> (나)</span>}</td>
             <td className="mono">{r.solves}</td><td className="mono" style={{ color: 'var(--accent)', fontWeight: 700 }}>{r.points}</td><td className="faint">{timeAgo(r.last)}</td>
           </tr>))}</Table>)}
     </Shell>
@@ -222,7 +223,7 @@ export function WargameDetail() {
               <b className="mono wg-card__pts" style={{ fontSize: 'var(--fs-2xl)' }}>{c.points}<small> pts</small></b>
             </div>
             <h1 style={{ fontSize: 'var(--fs-2xl)' }}>{c.title}</h1>
-            <div className="faint" style={{ fontSize: 'var(--fs-sm)' }}>출제 {c.author} · {timeAgo(c.createdAt)} · {c.solveCount}명 해결</div>
+            <div className="faint" style={{ fontSize: 'var(--fs-sm)' }}>출제 <UserLink id={c.authorId} name={c.author} /> · {timeAgo(c.createdAt)} · {c.solveCount}명 해결</div>
             <Markdown text={c.desc} />
             {(c.links.length > 0 || c.connInfo || c.files.length > 0) && (
               <div className="wg-conn">
@@ -252,7 +253,7 @@ export function WargameDetail() {
           <Card>
             <h3 style={{ marginBottom: 'var(--s-3)' }}>해결한 사람 {c.solvers.length}</h3>
             {!c.solvers.length ? <p className="faint" style={{ fontSize: 'var(--fs-sm)' }}>아직 아무도 풀지 못했어요.</p> : (
-              <ol className="wg-solvers">{c.solvers.map((s) => <li key={s.order}><span className="mono faint">{s.order === 1 ? '🩸' : `#${s.order}`}</span><b>{s.name}</b>{s.name === user.name && <span className="faint">(나)</span>}<span className="faint" style={{ marginLeft: 'auto', fontSize: 'var(--fs-xs)' }}>{timeAgo(s.at)}</span></li>)}</ol>)}
+              <ol className="wg-solvers">{c.solvers.map((s) => <li key={s.order}><span className="mono faint">{s.order === 1 ? '🩸' : `#${s.order}`}</span><b><UserLink id={s.userId} name={s.name} /></b>{s.name === user.name && <span className="faint">(나)</span>}<span className="faint" style={{ marginLeft: 'auto', fontSize: 'var(--fs-xs)' }}>{timeAgo(s.at)}</span></li>)}</ol>)}
           </Card>
           {canManage && (
             <Card className="row row--between"><span className="faint" style={{ fontSize: 'var(--fs-sm)' }}>출제자 도구</span>

@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import { UserAvatar, UserLink } from '../components/Profile.jsx'
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import Comments from '../components/Comments.jsx'
 import { LMS_BASE } from '../config/nav.js'
 import { PERMS, PERM_ROWS, PROGRESS_STATUS, PROJECT_STATUS, ROLE_DESC, ROLE_LABEL, ROLE_TONE, can } from '../config/project.js'
-import { Avatar, Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, Pagination, SearchBox, Select, Skeleton, Table, Tag, Textarea, fmtDate, timeAgo, useAsync, useToast } from '../components/ui/index.jsx'
+import { ImageGallery, ImagePicker, Avatar, Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, Pagination, SearchBox, Select, Skeleton, Table, Tag, Textarea, fmtDate, timeAgo, useAsync, useToast } from '../components/ui/index.jsx'
 
 const P = `${LMS_BASE}/project`
 const ORDER = { PM: 0, PL: 1, MEMBER: 2 }
@@ -240,7 +241,7 @@ function PostModal({ projects, project, post, onClose, onSaved }) {
   const [pid, setPid] = useState(post?.projectId || first?.id)
   const [f, setF] = useState(() => ({
     week: post?.week ?? Math.max(1, first?.currentWeek || 1), title: post?.title || '', summary: post?.summary || '', body: post?.body || '',
-    percent: post?.percent ?? first?.percent ?? 0, status: post?.status || 'onTrack',
+    percent: post?.percent ?? first?.percent ?? 0, status: post?.status || 'onTrack', images: post?.images || [],
   }))
   const [items, setItems] = useState(() => (post?.checklist?.length ? post.checklist.map((c) => ({ ...c })) : [{ id: rid(), text: '', done: false }]))
   const [busy, setBusy] = useState(false)
@@ -282,6 +283,7 @@ function PostModal({ projects, project, post, onClose, onSaved }) {
       </fieldset>
 
       <Field label="보고서 본문 (줄글 · Markdown, 선택)" hint="길게 서술하고 싶은 내용은 여기에 적어 주세요. 게시판의 보고서 상세에서 읽을 수 있어요."><Textarea style={{ minHeight: 220 }} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} placeholder={'## 이번 주\n\n## 막힌 점\n\n## 다음 주 계획'} /></Field>
+      <div className="field"><span className="field__label">사진 첨부 (선택)</span><ImagePicker value={f.images || []} onChange={(images) => setF({ ...f, images })} /></div>
     </Modal>
   )
 }
@@ -299,7 +301,7 @@ function PostCard({ post, showProject, canEdit, canModerate, canToggle, count, o
           <h3><Link to={`${P}/${post.projectId}/report/${post.id}`} className="pj-link">{post.title}</Link></h3>
           <div className="faint pj-post__meta">
             {showProject && <><Link to={`${P}/${post.projectId}`} className="pj-link">{post.projectTitle}</Link><span>·</span></>}
-            <span>{post.author}</span><RoleTag role={post.authorRole} /><span>·</span><span>{timeAgo(post.createdAt)}{post.updatedAt && ' (수정됨)'}</span>
+            <span><UserLink id={post.authorId} name={post.author} /></span><RoleTag role={post.authorRole} /><span>·</span><span>{timeAgo(post.createdAt)}{post.updatedAt && ' (수정됨)'}</span>
           </div>
         </div>
         <Tag tone={st.tone}>{st.label}</Tag>
@@ -341,7 +343,7 @@ function ReportBoard({ posts, counts, projectId }) {
             <tr key={x.id}>
               <td><span className="wk__no">W{x.week}</span></td>
               <td><Link className="pj-link" style={{ fontWeight: 600 }} to={`${P}/${projectId}/report/${x.id}`}>{x.title}</Link>{x.body && <span className="faint" title="본문 있음"> <Icon name="file" size={12} /></span>}{x.summary && <div className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{x.summary}</div>}</td>
-              <td>{x.author}</td><td><Tag tone={st.tone}>{st.label}</Tag></td>
+              <td><UserLink id={x.authorId} name={x.author} /></td><td><Tag tone={st.tone}>{st.label}</Tag></td>
               <td className="mono">{c.t ? `${c.d}/${c.t}` : '-'}</td><td className="mono">{counts?.[`progress:${x.id}`] || 0}</td><td>{fmtDate(x.createdAt)}</td>
             </tr>)
         })}</Table>)}
@@ -445,7 +447,7 @@ export function ReportDetail() {
       <article className="article">
         <div className="row row--wrap" style={{ marginBottom: 'var(--s-3)' }}><span className="wk__no">W{r.week}</span><Tag tone={st.tone}>{st.label}</Tag>{ended && <Tag>종료된 프로젝트</Tag>}</div>
         <h1>{r.title}</h1>
-        <div className="meta"><span>{r.author}</span><RoleTag role={r.authorRole} /><span>{fmtDate(r.createdAt)}{r.updatedAt && ' (수정됨)'}</span><span>진행률 {r.percent}%</span></div>
+        <div className="meta"><span><UserLink id={r.authorId} name={r.author} /></span><RoleTag role={r.authorRole} /><span>{fmtDate(r.createdAt)}{r.updatedAt && ' (수정됨)'}</span><span>진행률 {r.percent}%</span></div>
         {r.summary && <div className="rpt-sum"><span className="eyebrow" style={{ marginBottom: 4 }}>요약</span><p>{r.summary}</p></div>}
         {c.t > 0 && (
           <section className="rpt-sec">
@@ -456,6 +458,7 @@ export function ReportDetail() {
         <section className="rpt-sec">
           <h2>보고서 본문</h2>
           {r.body ? <Markdown text={r.body} /> : <p className="faint">작성된 본문이 없습니다. 요약과 체크리스트만 등록된 보고서예요.</p>}
+          <ImageGallery images={r.images} />
         </section>
         <div className="row row--between" style={{ marginTop: 'var(--s-6)' }}>
           <Button variant="outline" to={`${P}/${p.id}?tab=reports`}><Icon name="left" size={16} />보고서 목록</Button>
@@ -558,7 +561,7 @@ export function ProjectDetail() {
         <div className="pj-top">
           <div className="pj-team" aria-label="팀 멤버">
             <span className="pj-team__label">TEAM</span>
-            <ul>{team.map((m) => <li key={m.key} className="pj-team__m" title={`${m.name} · ${ROLE_LABEL[m.role]}`}><Avatar userId={m.userId} name={m.name} /><span className="pj-team__n">{m.name}</span><RoleTag role={m.role} /></li>)}</ul>
+            <ul>{team.map((m) => <li key={m.key} className="pj-team__m" title={`${m.name} · ${ROLE_LABEL[m.role]}`}><UserAvatar id={m.userId} name={m.name} /><span className="pj-team__n"><UserLink id={m.userId} name={m.name} /></span><RoleTag role={m.role} /></li>)}</ul>
           </div>
           <div className="pj-top__right">
             {p.repoUrl ? <RepoLink url={p.repoUrl} /> : allow('editInfo') && <button type="button" className="repo-link repo-link--empty" onClick={() => setModal('edit')}><Icon name="github" size={18} /><span>GitHub 저장소 연결</span></button>}
@@ -630,7 +633,7 @@ export function ProjectDetail() {
           <div className="stack">
             <div className="grid grid--3">{team.map((m) => (
               <Card key={m.key} className="member-card">
-                <div className="row"><Avatar userId={m.userId} name={m.name} size={40} /><div style={{ flex: 1, minWidth: 0 }}><b>{m.name}</b>{m.userId === user.id && <span className="faint"> (나)</span>}<div><RoleTag role={m.role} /></div></div></div>
+                <div className="row"><UserAvatar id={m.userId} name={m.name} size={40} /><div style={{ flex: 1, minWidth: 0 }}><b><UserLink id={m.userId} name={m.name} /></b>{m.userId === user.id && <span className="faint"> (나)</span>}<div><RoleTag role={m.role} /></div></div></div>
                 {(allow('setRoles') || allow('removeMember')) && (
                   <div className="row" style={{ marginTop: 'var(--s-3)' }}>
                     {allow('setRoles') && <Select value={m.role} aria-label={`${m.name} 역할`} onChange={(e) => run(() => api.projectSetRole(id, m.key, e.target.value), '역할을 변경했습니다')} style={{ height: 36 }}>
@@ -651,7 +654,7 @@ export function ProjectDetail() {
             {!apps.data ? <Skeleton h={120} /> : !apps.data.length ? <EmptyState icon="inbox" title="받은 지원서가 없습니다">모집을 열어 두면 지원서가 여기에 도착해요.</EmptyState>
               : apps.data.map((a) => (
                 <Card key={a.id} className="stack" style={{ gap: 'var(--s-3)' }}>
-                  <div className="row row--between row--wrap"><div className="row"><Avatar userId={a.userId} name={a.name} /><b>{a.name}</b>{a.position && <Tag tone="accent">{a.position}</Tag>}<span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{timeAgo(a.createdAt)}</span></div>
+                  <div className="row row--between row--wrap"><div className="row"><UserAvatar id={a.userId} name={a.name} /><b><UserLink id={a.userId} name={a.name} /></b>{a.position && <Tag tone="accent">{a.position}</Tag>}<span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{timeAgo(a.createdAt)}</span></div>
                     {a.status === 'pending' ? <div className="row"><Button size="sm" variant="primary" disabled={full} onClick={() => run(() => api.projectDecide(a.id, 'accepted'), '팀원으로 받았습니다')}>수락</Button><Button size="sm" variant="ghost" onClick={() => run(() => api.projectDecide(a.id, 'rejected'), '거절했습니다')}>거절</Button></div>
                       : <Tag tone={a.status === 'accepted' ? 'success' : 'danger'}>{a.status === 'accepted' ? '수락됨' : '거절됨'}</Tag>}</div>
                   <p className="muted" style={{ fontSize: 'var(--fs-sm)', whiteSpace: 'pre-wrap' }}>{a.message}</p>
