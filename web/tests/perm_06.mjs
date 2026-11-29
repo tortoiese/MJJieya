@@ -3,6 +3,7 @@ const store = {}
 globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v) }, removeItem: (k) => { delete store[k] } }
 const B = new URL('../src/', import.meta.url).href
 const { api, session } = await import(B + 'lib/api.js')
+await (await import(new URL('../src/lib/api.js', import.meta.url).href)).__testFounder()
 const G = await import(B + 'config/grade.js')
 let pass = 0, fail = 0
 const ok = (name, cond) => { cond ? pass++ : (fail++, console.log('  FAIL:', name)) }

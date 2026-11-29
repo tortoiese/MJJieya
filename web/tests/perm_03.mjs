@@ -49,6 +49,7 @@ await api.studyRemoveMember('s2', 'u5'); ok('멘토 방출 가능', !(await mem(
 await api.studyRemoveMember('s2', 'n:강도윤'); ok('이름만 있는 멘티도 방출', !(await api.study('s2')).members.some((m) => m.name === '강도윤'))
 
 console.log('— 참여 신청 → 멘토 수락/거절')
+await as('admin'); await api.setGrade('u5', 'associate') // 신입은 직접 신청 불가 → 준회원으로 올려서 신청 흐름을 검증
 await as('member3'); await api.studyApply('s2', '참여하고 싶어요')
 await throws('중복 신청 불가', () => api.studyApply('s2', ''), 409)
 await throws('종료 스터디 신청 불가(s3)', () => api.studyApply('s3', ''), 409)

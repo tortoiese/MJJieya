@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { UserAvatar, UserLink } from '../components/Profile.jsx'
+import { ActivityItems, UserAvatar, UserLink } from '../components/Profile.jsx'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -382,16 +382,15 @@ function ProfileForm({ user, refresh }) {
 // 내 활동: 참여 중인 스터디·프로젝트·워게임 점수
 function MyActivity() {
   const { loading, data: a } = useAsync(() => api.myActivity(), [])
-  const ST = { mentor: '멘토', mentee: '멘티' }, PJ = { pm: 'PM', pl: 'PL', member: '팀원' }
   return (
     <Card>
       <h3 style={{ marginBottom: 'var(--s-4)' }}>내 활동</h3>
       {loading || !a ? <Skeleton h={80} /> : (
         <div className="stack" style={{ gap: 'var(--s-4)' }}>
           <div><h4 className="prof__sec" style={{ marginTop: 0 }}>내 스터디 <span className="faint mono">{a.studies.length}</span></h4>
-            {a.studies.length ? <ul className="actlist">{a.studies.map((s) => <li key={s.id}><Link to={`${LMS_BASE}/study/${s.id}`}>{s.title}</Link><Tag>{ST[s.role] || s.role}</Tag>{s.status !== 'open' && <Tag tone="warning">종료</Tag>}</li>)}</ul> : <p className="faint" style={{ margin: 0 }}>참여 중인 스터디가 없어요. <Link to={`${LMS_BASE}/study`}>스터디 둘러보기</Link></p>}</div>
+            {a.studies.length ? <ul className="actlist"><ActivityItems a={{ studies: a.studies, projects: [] }} base={LMS_BASE} /></ul> : <p className="faint" style={{ margin: 0 }}>참여 중인 스터디가 없어요. <Link to={`${LMS_BASE}/study`}>스터디 둘러보기</Link></p>}</div>
           <div><h4 className="prof__sec" style={{ marginTop: 0 }}>내 프로젝트 <span className="faint mono">{a.projects.length}</span></h4>
-            {a.projects.length ? <ul className="actlist">{a.projects.map((p) => <li key={p.id}><Link to={`${LMS_BASE}/project/${p.id}`}>{p.title}</Link><Tag>{PJ[p.role] || p.role}</Tag>{p.status === 'done' && <Tag tone="warning">종료</Tag>}</li>)}</ul> : <p className="faint" style={{ margin: 0 }}>참여 중인 프로젝트가 없어요. <Link to={`${LMS_BASE}/project`}>프로젝트 보기</Link></p>}</div>
+            {a.projects.length ? <ul className="actlist"><ActivityItems a={{ studies: [], projects: a.projects }} base={LMS_BASE} /></ul> : <p className="faint" style={{ margin: 0 }}>참여 중인 프로젝트가 없어요. <Link to={`${LMS_BASE}/project`}>프로젝트 보기</Link></p>}</div>
           <div><h4 className="prof__sec" style={{ marginTop: 0 }}>워게임</h4><p style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>풀이 <b>{a.wargame.solves}</b>문제 · <b>{a.wargame.points}</b>점 · <Link to={`${LMS_BASE}/wargame`}>워게임으로</Link></p></div>
         </div>)}
     </Card>

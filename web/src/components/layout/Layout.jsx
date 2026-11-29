@@ -173,7 +173,7 @@ export function Footer() {
           </ul>
         </div>
       </div>
-      <div className="container footer__bottom"><span>© {new Date().getFullYear()} MJSEC. All rights reserved.</span><span className="mono">Made by members, for members.</span></div>
+      <div className="container footer__bottom"><span>© {new Date().getFullYear()} MJSEC. All rights reserved.</span><span className="mono">made by TORTOIESE, for members</span></div>
     </footer>
   )
 }

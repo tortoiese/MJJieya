@@ -5,7 +5,7 @@
 import { canAccess } from '../config/nav.js'
 import { PROGRESS_STATUS, can, currentWeek } from '../config/project.js'
 import { canStudy } from '../config/study.js'
-import { ALUMNI_DEFAULT_GRANTS, GRADE_RANK, cleanGrants, genId, genNum, genTerm, isGenNum, isLeader, isTop, rankOf, recruitGen, wikiOwnOnly } from '../config/grade.js'
+import { ALUMNI_DEFAULT_GRANTS, GRADE_RANK, cleanGrants, gradeKey, genId, genNum, genTerm, isGenNum, isLeader, isTop, rankOf, recruitGen, wikiOwnOnly } from '../config/grade.js'
 import { WG_CATEGORIES, WG_DIFFICULTY, WG_MAX_FILES, WG_MAX_LINKS, WG_POINTS, WG_RATE } from '../config/wargame.js'
 import { ALLOWED as UPLOAD_ALLOWED, MAX as UPLOAD_MAX, POST_IMG_CHARS, POST_IMG_MAX, safeHttpUrl } from './upload.js'
 
@@ -101,6 +101,7 @@ function load() {
   }
   if (!db.comments) db.comments = seedComments()
   if (DEMO) for (const u of EXTRA_USERS) if (!db.users.some((x) => x.id === u.id)) db.users.push(u)
+  if (DEMO) { const f = EXTRA_USERS.find((x) => x.id === 'u8'); const o = db.users.find((x) => x.id === 'u8'); if (o && o.post === 'founder' && o.username === 'founder') { delete o.password; Object.assign(o, { username: f.username, pwHash: f.pwHash, name: f.name, studentNo: f.studentNo, wikiPath: f.wikiPath }) } } // 예전 데모 창립자 → 이종윤
   db.schemaVersion = SCHEMA
   // 가입 학기(등급 산정용) 마이그레이션: 데모 계정은 학기별 등급이 골고루 보이도록 고정, 그 외는 오늘로
   db.users.forEach((u) => { if (!u.joinedAt) u.joinedAt = SEED_JOINED[u.id] || now() })
@@ -112,7 +113,7 @@ function load() {
   db.notice.forEach((n) => { if (!n.category) n.category = 'club' })
   if (!db.notice.some((n) => n.category === 'job' || n.category === 'bootcamp')) db.notice.push(...seedNoticeExtra())
   if (!db.notice.some((n) => n.category === 'ctf')) db.notice.push(...seedNoticeExtra().filter((n) => n.category === 'ctf'))
-  db.studies.forEach((s) => { if (!s.photos) s.photos = [] })
+  db.studies.forEach((s) => { if (!s.photos) s.photos = []; if (s.cover === undefined) s.cover = ''; if (s.recruiting === undefined) s.recruiting = s.status === 'open'; if (s.recruitNote === undefined) s.recruitNote = '' })
   if (!db.recruit.rounds) { // 구 데이터(단일 모집 기간) → 기수별 모집 공고
     const g0 = recruitGen(new Date()); const keep = db.recruit.applications || []
     db.recruit = { rounds: [{ id: 'r1', gen: g0.num, title: `${g0.label} 신입부원 모집`, desc: DEFAULT_RECRUIT_DESC, start: dateStr(-3), end: dateStr(14), closed: false, instant: true, createdAt: now() }], applications: keep }
@@ -143,7 +144,8 @@ const SEED_JOINED = { u1: '2023-03-02T00:00:00.000Z', u2: '2025-03-04T00:00:00.0
 const EXTRA_USERS = [
   { id: 'u4', username: 'member2', password: 'member1234', name: '정하늘', role: 'member', gen: 9, studentNo: '60221111' },
   { id: 'u6', username: 'president', password: 'president1234', name: '한회장', role: 'admin', post: 'president', presidentTerm: 10, terms: [{ post: 'president', term: 10 }], gen: 8, studentNo: '60200001' },
-  { id: 'u8', username: 'founder', password: 'founder1234', name: '정창립', role: 'admin', post: 'founder', gen: 1, studentNo: '60130001' },
+  // 창립자: 위키 1기 이종윤 문서와 연결. 비밀번호는 평문이 아니라 PBKDF2 해시로만 둔다.
+  { id: 'u8', username: '60201970', pwHash: 'pbkdf2$100000$0f5c6f17af380f905960013523afb3ec$941c0fe7c23190a3c961404c12702c6e815ccab0e57aaa86df02b51477f008ac', name: '이종윤', role: 'admin', post: 'founder', gen: 1, studentNo: '60201970', wikiPath: 'members/1st/이종윤' },
   { id: 'u7', username: 'vice', password: 'vice1234', name: '윤부회장', role: 'admin', post: 'vice', gen: 9, studentNo: '60210002' },
   { id: 'u5', username: 'member3', password: 'member1234', name: '오서준', role: 'member', gen: 9, studentNo: '60222222' },
 ]
@@ -256,11 +258,13 @@ function cleanLinks(v) {
 }
 // 사람의 활동(참여 스터디·프로젝트·워게임). 내 정보와 프로필 모달이 쓴다.
 function activityOf(d, id) {
-  const studies = d.studies.filter((s) => s.members.some((m) => m.userId === id)).map((s) => ({ id: s.id, title: s.title, field: s.field, status: s.status, role: s.members.find((m) => m.userId === id).role }))
-  const projects = d.projects.filter((p) => p.members.some((m) => m.userId === id)).map((p) => ({ id: p.id, title: p.title, status: p.status, role: p.members.find((m) => m.userId === id).role }))
+  const studies = d.studies.filter((s) => s.members.some((m) => m.userId === id)).map((s) => { const m = s.members.find((x) => x.userId === id); return { id: s.id, title: s.title, field: s.field, status: s.status, gen: s.gen, period: s.period || '', role: m.role, joinedAt: m.joinedAt || null } })
+  const projects = d.projects.filter((p) => p.members.some((m) => m.userId === id)).map((p) => { const m = p.members.find((x) => x.userId === id); return { id: p.id, title: p.title, status: p.status, startDate: p.startDate, weeks: p.weeks, role: m.role, joinedAt: m.joinedAt || null } })
   const sv = d.wargame.solves.filter((x) => x.userId === id)
   return { studies, projects, wargame: { solves: sv.length, points: sv.reduce((a, x) => a + x.points, 0) } }
 }
+// 테스트 전용(Node 에서만 동작): 창립자 계정을 알려진 데모 자격으로 바꿔 권한 시나리오 테스트가 실제 비밀번호 없이 돌게 한다.
+export async function __testFounder() { if (typeof process === 'undefined' || !process.versions?.node) return; const u = load().users.find((x) => x.id === 'u8'); if (u) { delete u.pwHash; Object.assign(u, { username: 'founder', password: 'founder1234' }) } }
 const APPLY_RATE = 15
 const USERNAME_RE = /^[a-z][a-z0-9_]{3,19}$/
 const GITHUB_USER_RE = /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
@@ -389,6 +393,8 @@ function normStudy(s, users) {
   if (!s.members.some((m) => m.role === 'mentor')) s.members.unshift({ userId: byName(s.mentor), name: s.mentor, role: 'mentor' })
 }
 function stFind(id) { const s = load().studies.find((x) => x.id === id); if (!s) throw bad('스터디를 찾을 수 없습니다.', 404); return s }
+// 신입부원(운영진 아님)이 참여하지 않은 스터디는 보이지 않는다.
+function stHidden(s) { const u = me(); return !!u && u.role !== 'admin' && gradeKey(u) === 'newbie' && !stRoleOf(s, u.id) }
 function stNeed(s, action) { const u = me(); need(canStudy(action, stRoleOf(s, u?.id), u?.role)) }
 function stView(s, d) {
   const u = me()
@@ -780,8 +786,29 @@ export const api = {
   async libraryView(id) { gate('member', 'library'); const r = load().library.find((x) => x.id === id); if (r) { r.views = (r.views || 0) + 1; save() } },
 
   // study / assignments
-  async studies() { gate('member', 'study'); await delay(); const d = load(); return d.studies.map((s) => stView(s, d)) },
-  async study(id) { gate('member', 'study'); await delay(); const d = load(); const s = d.studies.find((x) => x.id === id); return s ? stView(s, d) : undefined },
+  // 신입부원은 본인이 참여하는 스터디만 본다. 준회원·정회원·운영진은 전체 열람.
+  async studies() { gate('member', 'study'); await delay(); const d = load(); return d.studies.filter((s) => !stHidden(s)).map((s) => stView(s, d)) },
+  async study(id) { gate('member', 'study'); await delay(); const d = load(); const s = d.studies.find((x) => x.id === id); if (s && stHidden(s)) throw bad('신입부원은 참여 중인 스터디만 볼 수 있습니다.', 403); return s ? stView(s, d) : undefined },
+  // 스터디 정보 수정(운영진·해당 스터디 멘토) / 삭제(운영진)
+  async studyUpdate(id, data) {
+    gate('member', 'study'); await delay(200); const s = stFind(id); stNeed(s, 'editInfo')
+    const title = String(data?.title ?? s.title).trim(); if (title.length < 2 || title.length > 60) throw bad('스터디 이름은 2~60자입니다.')
+    s.title = title; s.field = String(data?.field ?? s.field).trim().slice(0, 20) || '기타'
+    s.period = String(data?.period ?? s.period ?? '').slice(0, 40); s.desc = String(data?.desc ?? s.desc ?? '').slice(0, 500)
+    if (data?.status === 'open' || data?.status === 'closed') s.status = data.status
+    if ('cover' in (data || {})) s.cover = data.cover ? cleanImages([data.cover], 1)[0] : ''
+    if ('recruiting' in (data || {})) s.recruiting = !!data.recruiting
+    if ('recruitNote' in (data || {})) s.recruitNote = oneLine(data.recruitNote, 200)
+    if (s.status !== 'open') s.recruiting = false
+    save(); return true
+  },
+  async studyDelete(id) {
+    gate('admin'); const s = stFind(id); const d = load()
+    const aIds = d.assignments.filter((a) => a.studyId === id).map((a) => a.id)
+    d.studies = d.studies.filter((x) => x !== s); d.assignments = d.assignments.filter((a) => a.studyId !== id)
+    d.submissions = d.submissions.filter((x) => !aIds.includes(x.assignmentId)); d.studyJoins = d.studyJoins.filter((j) => j.studyId !== id)
+    d.comments = d.comments.filter((c) => !c.target.startsWith(`week:${id}:`)); save()
+  },
 
   // ----- 스터디 멤버십: 멘토·운영진 = 멘티 초대 / 신청 수락 / 방출
   async studyMentorCandidates() { gate('admin'); const d = load(); return d.users.filter((u) => u.role === 'member' || u.role === 'admin').map((u) => ({ id: u.id, name: u.name, gen: u.gen })) },
@@ -790,7 +817,7 @@ export const api = {
     const title = String(data.title || '').trim(); if (title.length < 2 || title.length > 60) throw bad('스터디 이름은 2~60자입니다.')
     const gen = Number(data.gen); if (!Number.isInteger(gen) || gen < 1 || gen > 99) throw bad('기수는 1~99 입니다.')
     const mentor = d.users.find((u) => u.id === data.mentorId && (u.role === 'member' || u.role === 'admin')); if (!mentor) throw bad('멘토를 선택하세요.')
-    const s = { id: uid(), title, field: String(data.field || '').trim().slice(0, 20) || '기타', gen, period: String(data.period || '').slice(0, 40), desc: String(data.desc || '').slice(0, 500), status: 'open', weeks: [], mentor: mentor.name, members: [{ userId: mentor.id, name: mentor.name, role: 'mentor', joinedAt: now() }] }
+    const s = { id: uid(), title, field: String(data.field || '').trim().slice(0, 20) || '기타', gen, period: String(data.period || '').slice(0, 40), desc: String(data.desc || '').slice(0, 500), status: 'open', cover: data.cover ? cleanImages([data.cover], 1)[0] : '', recruiting: data.recruiting !== false, recruitNote: oneLine(data.recruitNote, 200), weeks: [], mentor: mentor.name, members: [{ userId: mentor.id, name: mentor.name, role: 'mentor', joinedAt: now() }] }
     d.studies.unshift(s); save(); return { id: s.id }
   },
   async studySetMentor(id, userId) {
@@ -803,8 +830,10 @@ export const api = {
   },
   async studyApply(id, message) {
     gate('member', 'study'); await delay(200); const u = me(); const s = stFind(id); const d = load()
+    need(!stHidden(s), '신입부원은 직접 신청할 수 없습니다. 멘토의 초대를 받거나 준회원이 된 뒤 신청하세요.')
     if (s.status !== 'open') throw bad('종료된 스터디에는 참여할 수 없습니다.', 409)
     if (stRoleOf(s, u.id)) throw bad('이미 참여 중인 스터디입니다.', 409)
+    if (!s.recruiting) throw bad('지금은 모집 중이 아닌 스터디입니다.', 409)
     if (d.studyJoins.some((j) => j.studyId === id && j.userId === u.id && j.status === 'pending')) throw bad('이미 신청했거나 초대를 받은 상태입니다.', 409)
     d.studyJoins.unshift({ id: uid(), studyId: id, userId: u.id, name: u.name, type: 'application', message: String(message || '').trim().slice(0, 300), status: 'pending', createdAt: now() }); save(); return true
   },
@@ -859,6 +888,7 @@ export const api = {
     gate('member', 'study')
     await delay()
     const d = load(); const m = me()
+    { const st = d.studies.find((x) => x.id === studyId); if (st && stHidden(st)) throw bad('신입부원은 참여 중인 스터디만 볼 수 있습니다.', 403) }
     return d.assignments.filter((a) => a.studyId === studyId).map((a) => ({
       ...a,
       mine: d.submissions.find((s) => s.assignmentId === a.id && s.userId === m?.id) || null,
@@ -993,6 +1023,7 @@ export const api = {
   async commentList(target) {
     if (String(target).length > 80) throw bad('잘못된 대상입니다.')
     gate('member', cmtFeature(target))
+    { const wm = String(target).match(/^week:([^:]+):/); const st = wm && load().studies.find((x) => x.id === wm[1]); if (st && stHidden(st)) throw bad('신입부원은 참여 중인 스터디만 볼 수 있습니다.', 403) }
     await delay(80)
     return load().comments.filter((c) => c.target === target).sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt))
   },

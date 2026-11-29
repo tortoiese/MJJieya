@@ -51,7 +51,7 @@ ok('신청 즉시 가입 + 자동 로그인', r1.joined === true && nu.role === 
 ok('신입부원 + 공고 기수', G.gradeKey(nu) === 'newbie' && nu.gen === R.gen)
 ok('비밀번호가 응답/세션에 없음', !('password' in nu) && !('pwHash' in nu) && !JSON.stringify(session.get()).includes('abcd1234'))
 ok('저장소에 평문 비밀번호 없음', !Object.values(store).some((v) => v.includes('abcd1234')))
-ok('가입 즉시 LMS 접근', (await api.studies()).length > 0)
+ok('가입 즉시 LMS 접근(신입은 참여 스터디만 → 0건)', (await api.studies()).length === 0)
 await api.logout(); await throws('틀린 비밀번호', () => api.login('newbie2', 'wrong1234'), 401)
 await api.login('newbie2', 'abcd1234'); ok('신청서의 아이디/비밀번호로 로그인', session.get().username === 'newbie2')
 

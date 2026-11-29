@@ -3,6 +3,7 @@ const store = {}
 globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v) }, removeItem: (k) => { delete store[k] } }
 const B = new URL('../src/', import.meta.url).href
 const { api } = await import(B + 'lib/api.js')
+await (await import(new URL('../src/lib/api.js', import.meta.url).href)).__testFounder()
 let pass = 0, fail = 0
 const ok = (name, cond) => { cond ? pass++ : (fail++, console.log('  FAIL:', name)) }
 const throws = async (name, fn, status) => { try { await fn(); fail++; console.log('  FAIL (no error):', name) } catch (e) { (status ? e.status === status : true) ? pass++ : (fail++, console.log('  FAIL status', name, e.status, e.message)) } }

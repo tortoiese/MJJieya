@@ -1,18 +1,47 @@
 import { useState } from 'react'
 import { UserAvatar, UserLink } from '../components/Profile.jsx'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { gradeKey } from '../config/grade.js'
 import { api } from '../lib/api.js'
-import { ACCEPT, safeHttpUrl, validateFile } from '../lib/upload.js'
+import { ACCEPT, resizeCover, safeHttpUrl, validateFile } from '../lib/upload.js'
 import Comments from '../components/Comments.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { LMS_BASE } from '../config/nav.js'
 import { STUDY_ROLE_LABEL, canStudy } from '../config/study.js'
 import { Avatar, Button, Card, EmptyState, Field, Icon, Input, Markdown, Modal, PageHead, PhotoWall, Select, Skeleton, Tag, Textarea, fmtDate, fmtSize, timeAgo, useAsync, useToast } from '../components/ui/index.jsx'
 
+// 스터디 대표 이미지 한 장 (16:9 로 잘라 저장)
+function CoverPicker({ value, onChange }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const pick = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
+    setBusy(true)
+    try { onChange(await resizeCover(f)) } catch (x) { toast(x.message, 'danger') } finally { setBusy(false) }
+  }
+  return (
+    <Field label="대표 이미지 (선택)" hint="JPG·PNG·WEBP 한 장. 16:9 로 잘라서 저장돼요.">
+      <div className="row row--wrap" style={{ alignItems: 'center' }}>
+        {value ? <img src={value} alt="스터디 대표 이미지 미리보기" style={{ width: 160, height: 90, objectFit: 'cover', borderRadius: 'var(--r-2)', border: '1px solid var(--line)' }} /> : <div className="faint" style={{ width: 160, height: 90, display: 'grid', placeItems: 'center', border: '1px dashed var(--line)', borderRadius: 'var(--r-2)', fontSize: 'var(--fs-xs)' }}>이미지 없음</div>}
+        <label className="btn btn--outline btn--sm">{busy ? '처리 중…' : value ? '바꾸기' : '이미지 선택'}<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={pick} /></label>
+        {value && <Button size="sm" variant="ghost" onClick={() => onChange('')}>삭제</Button>}
+      </div>
+    </Field>
+  )
+}
+
+// 모집 설정(모집 중 여부·안내 문구)
+function RecruitFields({ f, setF }) {
+  return <>
+    <label className="row" style={{ gap: 8, margin: '4px 0 var(--s-3)' }}><input type="checkbox" checked={!!f.recruiting} onChange={(e) => setF({ ...f, recruiting: e.target.checked })} /> <span>멘티 모집 중 (준회원 이상이 신청할 수 있어요)</span></label>
+    {f.recruiting && <Field label="모집 안내 (선택)"><Input value={f.recruitNote || ''} maxLength={200} onChange={(e) => setF({ ...f, recruitNote: e.target.value })} placeholder="예: 주 1회 화요일 저녁 · 웹 기초 문법을 아는 분" /></Field>}
+  </>
+}
+
 function CreateStudyModal({ onClose, onDone }) {
   const toast = useToast()
   const cands = useAsync(() => api.studyMentorCandidates(), [])
-  const [f, setF] = useState({ title: '', field: '웹', gen: 9, period: '', desc: '', mentorId: '' })
+  const [f, setF] = useState({ title: '', field: '웹', gen: 9, period: '', desc: '', mentorId: '', cover: '', recruiting: true, recruitNote: '' })
   const [busy, setBusy] = useState(false)
   const mentorId = f.mentorId || cands.data?.[0]?.id || ''
   const go = async () => {
@@ -30,23 +59,50 @@ function CreateStudyModal({ onClose, onDone }) {
       <Field label="기간"><Input value={f.period} maxLength={40} onChange={(e) => setF({ ...f, period: e.target.value })} placeholder="2026.09 – 2026.12" /></Field>
       <Field label="멘토" hint="멘토는 멘티를 초대하고, 신청을 수락하고, 방출할 수 있어요."><Select value={mentorId} onChange={(e) => setF({ ...f, mentorId: e.target.value })}>{(cands.data || []).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.gen}기)</option>)}</Select></Field>
       <Field label="소개"><Textarea style={{ minHeight: 90 }} maxLength={500} value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} /></Field>
+      <CoverPicker value={f.cover} onChange={(cover) => setF({ ...f, cover })} />
+      <RecruitFields f={f} setF={setF} />
     </Modal>
   )
 }
 
+function StudyCard({ s, recruit }) {
+  return (
+    <Card to={`${LMS_BASE}/study/${s.id}`} className="study-card">
+      {s.cover && <img src={s.cover} alt="" style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 'var(--r-2)', marginBottom: 'var(--s-3)' }} />}
+      <div className="row row--between"><div className="row row--wrap"><Tag tone="accent">{s.field}</Tag>{s.myRole && <Tag tone={s.myRole === 'mentor' ? 'info' : undefined}>내 역할 · {STUDY_ROLE_LABEL[s.myRole]}</Tag>}{s.recruiting && s.status === 'open' && !s.myRole && <Tag tone="success">모집 중</Tag>}</div><Tag tone={s.status === 'open' ? 'success' : undefined}>{s.status === 'open' ? '진행 중' : '종료'}</Tag></div>
+      <h3>{s.title}</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{recruit && s.recruitNote ? s.recruitNote : s.desc}</p>
+      {recruit && <div className="row" style={{ marginBottom: 'var(--s-2)' }}>{s.myJoin?.type === 'application' ? <Tag tone="info">신청 완료 · 검토 대기</Tag> : s.myJoin?.type === 'invite' ? <Tag tone="accent">초대받음</Tag> : <span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>눌러서 자세히 보고 신청하세요</span>}</div>}
+      <div className="row row--between" style={{ marginTop: 'auto' }}>
+        <div className="row" style={{ gap: 'var(--s-2)' }}><div className="avatars">{s.members.slice(0, 4).map((m) => <Avatar key={m.key} userId={m.userId} name={m.name} title={`${m.name} · ${STUDY_ROLE_LABEL[m.role]}`} />)}</div><span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>멘토 {s.mentor} · {s.members.length}명</span></div>
+        <span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{s.period}</span>
+      </div>
+    </Card>
+  )
+}
+
+// 스터디 목록: 기본은 '내 스터디'. 준회원 이상은 '모집 중' 스터디를 보고 신청할 수 있고, 운영진은 '전체'도 본다. 신입부원은 내 스터디만 보인다.
 export function StudyList() {
-  const { role } = useAuth()
+  const { role, user } = useAuth()
+  const newbie = gradeKey(user) === 'newbie'
+  const admin = role === 'admin'
   const toast = useToast()
   const { loading, data, reload } = useAsync(() => api.studies(), [])
   const invites = useAsync(() => api.myStudyInvites(), [])
   const [creating, setCreating] = useState(false)
+  const [tab, setTab] = useState('mine')
   const respond = async (j, ok) => {
     try { await api.studyRespond(j.id, ok); toast(ok ? '스터디에 참여했어요' : '초대를 거절했어요'); reload(); invites.reload() }
     catch (e) { toast(e.message, 'danger') }
   }
+  const rows = data || []
+  const mine = rows.filter((s) => s.myRole)
+  const recruit = rows.filter((s) => s.recruiting && s.status === 'open' && !s.myRole)
+  const tabs = [['mine', '내 스터디', mine], ...(!newbie ? [['recruit', '모집 중', recruit]] : []), ...(admin ? [['all', '전체', rows]] : [])]
+  const cur = tabs.find((t) => t[0] === tab) || tabs[0]
+  const list = cur[2]
   return (
     <>
-      <PageHead eyebrow="Study" title="스터디" action={role === 'admin' && <Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />스터디 개설</Button>}>기수별·분야별 스터디에 참여하고 과제를 제출하세요.</PageHead>
+      <PageHead eyebrow="Study" title="스터디" action={admin && <Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />스터디 개설</Button>}>{newbie ? '신입부원은 참여 중인 스터디만 볼 수 있어요. 준회원이 되면 모집 중인 스터디에 지원할 수 있습니다.' : '내 스터디를 확인하고, 모집 중인 스터디에 지원해 보세요.'}</PageHead>
       <div className="container" style={{ paddingTop: 'var(--s-6)' }}>
         {invites.data?.length > 0 && (
           <div className="stack" style={{ marginBottom: 'var(--s-5)' }}>{invites.data.map((j) => (
@@ -54,16 +110,10 @@ export function StudyList() {
               <div><Tag tone="accent">초대</Tag> <b>{j.studyTitle}</b> 스터디에서 멘티로 초대했어요 <span className="faint" style={{ fontSize: 'var(--fs-sm)' }}>· {j.invitedBy} · {timeAgo(j.createdAt)}</span></div>
               <div className="row"><Button size="sm" variant="primary" onClick={() => respond(j, true)}>수락</Button><Button size="sm" variant="ghost" onClick={() => respond(j, false)}>거절</Button></div>
             </Card>))}</div>)}
-        {loading ? <div className="grid grid--3"><Skeleton h={220} /><Skeleton h={220} /><Skeleton h={220} /></div> : (
-          <div className="grid grid--3">{data.map((s) => (
-            <Card key={s.id} to={`${LMS_BASE}/study/${s.id}`} className="study-card">
-              <div className="row row--between"><div className="row row--wrap"><Tag tone="accent">{s.field}</Tag>{s.myRole && <Tag tone={s.myRole === 'mentor' ? 'info' : undefined}>내 역할 · {STUDY_ROLE_LABEL[s.myRole]}</Tag>}</div><Tag tone={s.status === 'open' ? 'success' : undefined}>{s.status === 'open' ? '진행 중' : '종료'}</Tag></div>
-              <h3>{s.title}</h3><p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{s.desc}</p>
-              <div className="row row--between" style={{ marginTop: 'auto' }}>
-                <div className="row" style={{ gap: 'var(--s-2)' }}><div className="avatars">{s.members.slice(0, 4).map((m) => <Avatar key={m.key} userId={m.userId} name={m.name} title={`${m.name} · ${STUDY_ROLE_LABEL[m.role]}`} />)}</div><span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>멘토 {s.mentor} · {s.members.length}명</span></div>
-                <span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{s.period}</span>
-              </div>
-            </Card>))}</div>)}
+        {tabs.length > 1 && <div className="row row--wrap" role="tablist" style={{ marginBottom: 'var(--s-5)' }}>{tabs.map(([k, label, arr]) => <Button key={k} size="sm" variant={cur[0] === k ? 'primary' : 'outline'} onClick={() => setTab(k)}>{label} <span className="mono">{arr.length}</span></Button>)}</div>}
+        {loading ? <div className="grid grid--3"><Skeleton h={220} /><Skeleton h={220} /><Skeleton h={220} /></div>
+          : !list.length ? <EmptyState icon="book" title={cur[0] === 'mine' ? '아직 참여 중인 스터디가 없어요' : cur[0] === 'recruit' ? '지금 모집 중인 스터디가 없어요' : '스터디가 없습니다'}>{cur[0] === 'mine' ? (newbie ? '멘토나 운영진이 초대하면 여기에 나타납니다. 초대가 오면 위에서 수락하세요.' : '“모집 중” 탭에서 마음에 드는 스터디에 지원해 보세요.') : '새 스터디가 열리면 여기에 표시됩니다.'}</EmptyState>
+          : <div className="grid grid--3">{list.map((s) => <StudyCard key={s.id} s={s} recruit={cur[0] === 'recruit'} />)}</div>}
       </div>
       {creating && <CreateStudyModal onClose={() => setCreating(false)} onDone={reload} />}
     </>
@@ -201,8 +251,9 @@ function StudyMembers({ s, onChange }) {
             <div className="stack" style={{ gap: 'var(--s-3)' }}><div className="alert alert--info">멘티로 초대받았어요.</div>
               <div className="row"><Button variant="primary" onClick={() => run(() => api.studyRespond(s.myJoin.id, true), '스터디에 참여했어요')}>수락</Button><Button variant="ghost" onClick={() => run(() => api.studyRespond(s.myJoin.id, false), '초대를 거절했어요')}>거절</Button></div></div>
           ) : s.myJoin?.type === 'application' ? <Tag tone="info">신청 완료 · 멘토 검토 대기</Tag>
-            : s.status === 'open' ? <Button variant="primary" block onClick={() => setApplying(true)}>참여 신청</Button>
-            : <Tag>종료된 스터디</Tag>}
+            : s.status !== 'open' ? <Tag>종료된 스터디</Tag>
+            : !s.recruiting ? <Tag>지금은 모집 중이 아니에요</Tag>
+            : <div className="stack" style={{ gap: 'var(--s-3)' }}>{s.recruitNote && <p className="muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>{s.recruitNote}</p>}<Button variant="primary" block onClick={() => setApplying(true)}>참여 신청</Button></div>}
         </Card>)}
 
       {manage && (
@@ -238,19 +289,60 @@ function StudyMembers({ s, onChange }) {
   )
 }
 
+// 스터디 정보 수정(운영진·멘토) · 종료/재개 · 삭제(운영진)
+function EditStudyModal({ study, onClose, onDone }) {
+  const { role } = useAuth()
+  const toast = useToast()
+  const nav = useNavigate()
+  const [f, setF] = useState({ title: study.title, field: study.field, period: study.period || '', desc: study.desc || '', status: study.status, cover: study.cover || '', recruiting: !!study.recruiting, recruitNote: study.recruitNote || '' })
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try { await api.studyUpdate(study.id, f); toast('스터디 정보를 저장했어요'); onDone(); onClose() }
+    catch (e) { toast(e.message, 'danger'); setBusy(false) }
+  }
+  const del = async () => {
+    if (!confirm('스터디와 과제·제출물·댓글이 모두 삭제됩니다. 되돌릴 수 없어요. 삭제할까요?')) return
+    try { await api.studyDelete(study.id); toast('스터디를 삭제했어요'); nav(`${LMS_BASE}/study`) } catch (e) { toast(e.message, 'danger') }
+  }
+  return (
+    <Modal title="스터디 정보 수정" onClose={onClose} footer={<>{role === 'admin' && <Button variant="danger" onClick={del} style={{ marginRight: 'auto' }}>삭제</Button>}<Button variant="ghost" onClick={onClose}>취소</Button><Button variant="primary" onClick={save} disabled={busy || !f.title.trim()}>{busy ? '저장 중…' : '저장'}</Button></>}>
+      <Field label="스터디 이름"><Input value={f.title} maxLength={60} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
+      <div className="grid grid--2">
+        <Field label="분야"><Input value={f.field} maxLength={20} onChange={(e) => setF({ ...f, field: e.target.value })} /></Field>
+        <Field label="상태"><Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}><option value="open">진행 중</option><option value="closed">종료</option></Select></Field>
+      </div>
+      <Field label="기간"><Input value={f.period} maxLength={40} onChange={(e) => setF({ ...f, period: e.target.value })} /></Field>
+      <Field label="소개"><Textarea style={{ minHeight: 90 }} maxLength={500} value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} /></Field>
+      <CoverPicker value={f.cover} onChange={(cover) => setF({ ...f, cover })} />
+      {f.status === 'open' && <RecruitFields f={f} setF={setF} />}
+    </Modal>
+  )
+}
+
 export function StudyDetail() {
   const { id } = useParams()
   const { user, role } = useAuth()
   const toast = useToast()
+  const [editing, setEditing] = useState(false)
   const { loading, data: s, reload } = useAsync(() => api.study(id), [id])
   const counts = useAsync(() => api.commentCounts(`week:${id}:`), [id])
+  const asg = useAsync(() => api.assignments(id), [id])
   const [edit, setEdit] = useState(false)
   const [open, setOpen] = useState(null)
+  const [auto, setAuto] = useState(false)
+  // 처음 열면 마감이 가장 가까운 미제출 과제의 주차(없으면 첫 주차)를 펼쳐 '이번 주'로 보여준다.
+  if (!auto && s && asg.data) {
+    setAuto(true)
+    const nxt = asg.data.filter((a) => !a.mine && new Date(a.due) > new Date()).sort((a, b) => new Date(a.due) - new Date(b.due))[0]
+    const w0 = nxt && s.weeks[nxt.week - 1] ? s.weeks[nxt.week - 1] : s.weeks[0]
+    if (w0) setOpen(w0.id)
+  }
   if (loading && !s) return <div className="container section"><Skeleton h={40} w="50%" /></div>
   if (!s) return <div className="container section"><EmptyState title="스터디를 찾을 수 없습니다" /></div>
   return (
     <>
-      <PageHead eyebrow={`${s.gen}기 · ${s.field}`} title={s.title} action={<Button variant="primary" to={`${LMS_BASE}/study/${s.id}/assignments`}>과제 제출 <Icon name="arrow" size={16} /></Button>}>{s.desc}</PageHead>
+      <PageHead eyebrow={`${s.gen}기 · ${s.field}`} title={s.title} action={<div className="row">{canStudy('editInfo', s.myRole, role) && <Button variant="outline" onClick={() => setEditing(true)}><Icon name="edit" size={14} />정보 수정</Button>}<Button variant="ghost" to={`${LMS_BASE}/study/${s.id}/assignments`}>과제 모아보기</Button></div>}>{s.desc}</PageHead>
       <div className="container section two-col">
         <section>
           <div className="row row--between" style={{ marginBottom: 'var(--s-4)' }}>
@@ -281,6 +373,8 @@ export function StudyDetail() {
                               {w.links.map((l, k) => safeHttpUrl(l.url) && <a key={k} className="tag" href={safeHttpUrl(l.url)} target="_blank" rel="noopener noreferrer"><Icon name="link" size={12} />{l.label || l.url}</a>)}
                             </div>
                           )}
+                          <WeekAssignments studyId={id} week={i + 1} list={asg.data || []} admin={role === 'admin'} reload={asg.reload} />
+                          <h4 style={{ margin: 'var(--s-5) 0 var(--s-2)' }}>댓글</h4>
                           <Comments target={`week:${id}:${w.id}`} compact onChange={counts.reload} />
                         </div>
                       )}
@@ -299,7 +393,7 @@ export function StudyDetail() {
           </div>
         </section>
         <aside className="stack">
-          <Card><h3 style={{ marginBottom: 'var(--s-3)' }}>정보</h3>
+          <Card>{s.cover && <img src={s.cover} alt="" style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 'var(--r-2)', marginBottom: 'var(--s-3)' }} />}<h3 style={{ marginBottom: 'var(--s-3)' }}>정보</h3>
             <dl className="stack" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>
               <div className="row row--between"><dt className="muted">멘토</dt><dd style={{ margin: 0 }}><UserLink id={s.members.find((m) => m.role === 'mentor')?.userId} name={s.mentor} /></dd></div>
               <div className="row row--between"><dt className="muted">기간</dt><dd style={{ margin: 0 }} className="mono">{s.period}</dd></div>
@@ -308,6 +402,7 @@ export function StudyDetail() {
           <StudyMembers s={s} onChange={reload} />
         </aside>
       </div>
+      {editing && <EditStudyModal study={s} onClose={() => setEditing(false)} onDone={reload} />}
     </>
   )
 }
@@ -345,49 +440,75 @@ function ReviewModal({ s, onClose, onDone }) {
   )
 }
 
+// 과제 카드: 커리큘럼 주차 안과 과제 목록 페이지가 함께 쓴다.
+function AssignmentCard({ a, admin, onSubmit, onReview, compact }) {
+  const late = new Date(a.due) < new Date()
+  return (
+    <Card className="assign">
+      <div className="assign__head">
+        <div><div className="row" style={{ marginBottom: 6 }}>{!compact && <Tag>Week {a.week}</Tag>}{a.mine ? <Tag tone={a.mine.status === 'reviewed' ? 'success' : 'info'}>{a.mine.status === 'reviewed' ? '채점 완료' : '제출됨'}</Tag> : <Tag tone={late ? 'danger' : 'warning'}>{late ? '미제출 · 마감' : '미제출'}</Tag>}</div>
+          <h3>{a.title}</h3></div>
+        <div className={`due ${late ? 'is-late' : ''}`}>마감 {fmtDate(a.due)} {late && '· 잠김'}</div>
+      </div>
+      <p className="muted">{a.desc}</p>
+      {a.mine?.feedback && <div className="feedback"><div className="row row--between"><b>운영진 피드백</b><span className="score">{a.mine.score}점</span></div><p style={{ marginTop: 6 }}>{a.mine.feedback}</p></div>}
+      {!admin && <div><Button variant={a.mine ? 'outline' : 'primary'} size="sm" disabled={late} onClick={() => onSubmit(a)}>{late ? <><Icon name="lock" size={14} />마감됨</> : a.mine ? '재제출' : '제출하기'}</Button></div>}
+      {admin && (
+        <div><div className="field__label" style={{ marginBottom: 8 }}>제출 현황 {a.submissions.length}건</div>
+          <div className="row row--wrap">{a.submissions.length ? a.submissions.map((x) => <Button key={x.id} size="sm" variant="outline" onClick={() => onReview(x)}>{x.userName}{x.status === 'reviewed' ? ` · ${x.score}점` : ''}</Button>) : <span className="faint">아직 제출이 없습니다</span>}</div></div>)}
+    </Card>
+  )
+}
+
+function NewAssignmentModal({ studyId, week, onClose, onDone }) {
+  const toast = useToast()
+  const [draft, setDraft] = useState({ title: '', desc: '', due: '', week })
+  return (
+    <Modal title="과제 등록" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>취소</Button><Button variant="primary" disabled={!draft.title || !draft.due} onClick={async () => { try { await api.createAssignment({ ...draft, studyId, due: new Date(draft.due).toISOString(), week: Number(draft.week) }); toast('과제가 등록되었습니다'); onDone(); onClose() } catch (e) { toast(e.message, 'danger') } }}>등록</Button></>}>
+      <Field label="제목"><Input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></Field>
+      <Field label="설명"><Textarea value={draft.desc} onChange={(e) => setDraft({ ...draft, desc: e.target.value })} /></Field>
+      <div className="grid grid--2"><Field label="마감일"><Input type="datetime-local" value={draft.due} onChange={(e) => setDraft({ ...draft, due: e.target.value })} /></Field><Field label="주차"><Input type="number" min="1" value={draft.week} onChange={(e) => setDraft({ ...draft, week: e.target.value })} /></Field></div>
+    </Modal>
+  )
+}
+
+// 커리큘럼 주차 하단: 그 주차 과제(제출·채점)
+function WeekAssignments({ studyId, week, list, admin, reload }) {
+  const [sub, setSub] = useState(null)
+  const [rev, setRev] = useState(null)
+  const [newA, setNewA] = useState(false)
+  const mine = list.filter((a) => a.week === week)
+  return (
+    <div className="stack" style={{ gap: 'var(--s-3)', marginTop: 'var(--s-4)' }}>
+      <div className="row row--between"><h4 style={{ margin: 0 }}>이번 주 과제 <span className="faint mono">{mine.length}</span></h4>{admin && <Button size="sm" variant="outline" onClick={() => setNewA(true)}><Icon name="plus" size={14} />과제 등록</Button>}</div>
+      {mine.length ? mine.map((a) => <AssignmentCard key={a.id} a={a} admin={admin} compact onSubmit={setSub} onReview={setRev} />) : <p className="faint" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>이 주차에 등록된 과제가 없어요.</p>}
+      {sub && <SubmitModal a={sub} onClose={() => setSub(null)} onDone={reload} />}
+      {rev && <ReviewModal s={rev} onClose={() => setRev(null)} onDone={reload} />}
+      {newA && <NewAssignmentModal studyId={studyId} week={week} onClose={() => setNewA(false)} onDone={reload} />}
+    </div>
+  )
+}
+
 export function Assignments() {
   const { id } = useParams()
   const { role } = useAuth()
-  const toast = useToast()
   const study = useAsync(() => api.study(id), [id])
   const { loading, data, reload } = useAsync(() => api.assignments(id), [id])
   const [sub, setSub] = useState(null)
   const [rev, setRev] = useState(null)
   const [newA, setNewA] = useState(false)
-  const [draft, setDraft] = useState({ title: '', desc: '', due: '', week: 1 })
   const admin = role === 'admin'
   return (
     <>
-      <PageHead eyebrow={study.data?.title || 'Study'} title="과제 제출" action={admin && <Button variant="primary" onClick={() => setNewA(true)}><Icon name="plus" size={16} />과제 등록</Button>}>마감 후에는 제출이 잠깁니다. 본인 제출물은 본인과 운영진만 볼 수 있습니다.</PageHead>
+      <PageHead eyebrow={study.data?.title || 'Study'} title="과제 모아보기" action={admin && <Button variant="primary" onClick={() => setNewA(true)}><Icon name="plus" size={16} />과제 등록</Button>}>과제 제출은 스터디 커리큘럼의 각 주차에서도 할 수 있어요. 마감 후에는 제출이 잠깁니다. 본인 제출물은 본인과 운영진만 볼 수 있습니다.</PageHead>
       <div className="container section--tight stack" style={{ paddingTop: 'var(--s-6)' }}>
         <div className="crumbs"><Link to={`${LMS_BASE}/study`}>스터디</Link><span>/</span><Link to={`${LMS_BASE}/study/${id}`}>{study.data?.title}</Link></div>
         {loading ? <Skeleton h={160} /> : !data.length ? <EmptyState icon="file" title="등록된 과제가 없습니다">운영진이 과제를 등록하면 여기에 표시됩니다.</EmptyState> :
-          data.map((a) => {
-            const late = new Date(a.due) < new Date()
-            return (
-              <Card key={a.id} className="assign">
-                <div className="assign__head">
-                  <div><div className="row" style={{ marginBottom: 6 }}><Tag>Week {a.week}</Tag>{a.mine ? <Tag tone={a.mine.status === 'reviewed' ? 'success' : 'info'}>{a.mine.status === 'reviewed' ? '채점 완료' : '제출됨'}</Tag> : <Tag tone={late ? 'danger' : 'warning'}>{late ? '미제출 · 마감' : '미제출'}</Tag>}</div>
-                    <h3>{a.title}</h3></div>
-                  <div className={`due ${late ? 'is-late' : ''}`}>마감 {fmtDate(a.due)} {late && '· 잠김'}</div>
-                </div>
-                <p className="muted">{a.desc}</p>
-                {a.mine?.feedback && <div className="feedback"><div className="row row--between"><b>운영진 피드백</b><span className="score">{a.mine.score}점</span></div><p style={{ marginTop: 6 }}>{a.mine.feedback}</p></div>}
-                {!admin && <div><Button variant={a.mine ? 'outline' : 'primary'} size="sm" disabled={late} onClick={() => setSub(a)}>{late ? <><Icon name="lock" size={14} />마감됨</> : a.mine ? '재제출' : '제출하기'}</Button></div>}
-                {admin && (
-                  <div><div className="field__label" style={{ marginBottom: 8 }}>제출 현황 {a.submissions.length}건</div>
-                    <div className="row row--wrap">{a.submissions.length ? a.submissions.map((s) => <Button key={s.id} size="sm" variant="outline" onClick={() => setRev(s)}>{s.userName}{s.status === 'reviewed' ? ` · ${s.score}점` : ''}</Button>) : <span className="faint">아직 제출이 없습니다</span>}</div></div>)}
-              </Card>)
-          })}
+          data.map((a) => <AssignmentCard key={a.id} a={a} admin={admin} onSubmit={setSub} onReview={setRev} />)}
       </div>
       {sub && <SubmitModal a={sub} onClose={() => setSub(null)} onDone={reload} />}
       {rev && <ReviewModal s={rev} onClose={() => setRev(null)} onDone={reload} />}
-      {newA && (
-        <Modal title="과제 등록" onClose={() => setNewA(false)} footer={<><Button variant="ghost" onClick={() => setNewA(false)}>취소</Button><Button variant="primary" disabled={!draft.title || !draft.due} onClick={async () => { await api.createAssignment({ ...draft, studyId: id, due: new Date(draft.due).toISOString(), week: Number(draft.week) }); toast('과제가 등록되었습니다'); setNewA(false); reload() }}>등록</Button></>}>
-          <Field label="제목"><Input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></Field>
-          <Field label="설명"><Textarea value={draft.desc} onChange={(e) => setDraft({ ...draft, desc: e.target.value })} /></Field>
-          <div className="grid grid--2"><Field label="마감일"><Input type="datetime-local" value={draft.due} onChange={(e) => setDraft({ ...draft, due: e.target.value })} /></Field><Field label="주차"><Input type="number" min="1" value={draft.week} onChange={(e) => setDraft({ ...draft, week: e.target.value })} /></Field></div>
-        </Modal>)}
+      {newA && <NewAssignmentModal studyId={id} week={1} onClose={() => setNewA(false)} onDone={reload} />}
     </>
   )
 }

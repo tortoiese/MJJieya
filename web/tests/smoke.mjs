@@ -24,7 +24,7 @@ const { MemoryRouter } = await import('file:///' + W + '/node_modules/react-rout
 const App = (await server.ssrLoadModule('/src/App.jsx')).default
 const { AuthProvider } = await server.ssrLoadModule('/src/auth/AuthContext.jsx')
 const { ToastProvider } = await server.ssrLoadModule('/src/components/ui/index.jsx')
-const { api } = await server.ssrLoadModule('/src/lib/api.js')
+const apiMod = await server.ssrLoadModule('/src/lib/api.js'); const { api } = apiMod; await apiMod.__testFounder()
 
 let pass = 0, fail = 0
 async function visit(who, path, expect, notExpect, action) {

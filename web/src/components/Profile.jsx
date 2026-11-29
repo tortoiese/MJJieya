@@ -15,6 +15,23 @@ export function ProfileProvider({ children }) {
   return <Ctx.Provider value={open}>{children}{id && <ProfileModal id={id} onClose={() => setId(null)} />}</Ctx.Provider>
 }
 
+// 활동 이력 한 줄: 스터디는 멘토/멘티, 프로젝트는 PM/PL/팀원으로 어떤 자격이었는지와 기간·상태를 함께 보여준다.
+const ST_ROLE = { mentor: '멘토', mentee: '멘티' }
+const PJ_ROLE = { PM: 'PM', PL: 'PL', MEMBER: '팀원' }
+const ymd = (v) => (v ? String(v).slice(0, 10).replace(/-/g, '.') : '')
+export function ActivityItems({ a, base = '/lms', onNav }) {
+  return <>
+    {a.studies.map((s) => <li key={`s${s.id}`}><Link to={`${base}/study/${s.id}`} onClick={onNav}>{s.title}</Link>
+      <Tag>스터디</Tag><Tag tone={s.role === 'mentor' ? 'accent' : undefined}>{ST_ROLE[s.role] || s.role}</Tag>
+      {s.status !== 'open' ? <Tag tone="warning">종료</Tag> : <Tag tone="success">진행 중</Tag>}
+      <span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{[s.gen ? `${s.gen}기` : '', s.period, ymd(s.joinedAt) && `${ymd(s.joinedAt)} 참여`].filter(Boolean).join(' · ')}</span></li>)}
+    {a.projects.map((p) => <li key={`p${p.id}`}><Link to={`${base}/project/${p.id}`} onClick={onNav}>{p.title}</Link>
+      <Tag>프로젝트</Tag><Tag tone={p.role === 'PM' ? 'accent' : p.role === 'PL' ? 'info' : undefined}>{PJ_ROLE[p.role] || p.role}</Tag>
+      {p.status === 'done' ? <Tag tone="warning">완료</Tag> : <Tag tone="success">{p.status === 'planning' ? '준비 중' : '진행 중'}</Tag>}
+      <span className="faint mono" style={{ fontSize: 'var(--fs-xs)' }}>{[ymd(p.startDate) && `${ymd(p.startDate)} 시작`, p.weeks && `${p.weeks}주`, ymd(p.joinedAt) && `${ymd(p.joinedAt)} 참여`].filter(Boolean).join(' · ')}</span></li>)}
+  </>
+}
+
 function ProfileModal({ id, onClose }) {
   const { user } = useAuth()
   const { loading, data: p, error } = useAsync(() => api.profileGet(id), [id])
@@ -48,7 +65,7 @@ function ProfileModal({ id, onClose }) {
           </dl>
           {p.activity && (p.activity.studies.length > 0 || p.activity.projects.length > 0) && <>
             <h4 className="prof__sec">활동</h4>
-            <ul className="actlist">{p.activity.studies.map((s) => <li key={s.id}><Link to={`/lms/study/${s.id}`} onClick={onClose}>{s.title}</Link><Tag>스터디</Tag></li>)}{p.activity.projects.map((x) => <li key={x.id}><Link to={`/lms/project/${x.id}`} onClick={onClose}>{x.title}</Link><Tag>프로젝트</Tag></li>)}</ul>
+            <ul className="actlist"><ActivityItems a={p.activity} onNav={onClose} /></ul>
           </>}
           <h4 className="prof__sec">소개</h4>
           {p.intro ? <p className="prof__intro">{p.intro}{p.wikiPath && <> … <span className="faint">전체는 위키에서</span></>}</p>

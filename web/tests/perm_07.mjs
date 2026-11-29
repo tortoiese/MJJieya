@@ -3,6 +3,7 @@ const store = {}
 globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v) }, removeItem: (k) => { delete store[k] } }
 const B = new URL('../src/', import.meta.url).href
 const { api, session } = await import(B + 'lib/api.js')
+await (await import(new URL('../src/lib/api.js', import.meta.url).href)).__testFounder()
 const G = await import(B + 'config/grade.js')
 let pass = 0, fail = 0
 const ok = (name, cond) => { cond ? pass++ : (fail++, console.log('  FAIL:', name)) }
@@ -98,7 +99,7 @@ ok('연락처·학번·지원 동기는 위키에 노출되지 않음', !page.bo
 tree = await api.wikiTree(); const g5 = tree.generations.find((g) => g.id === G.genId(R.gen)); ok('해당 기수 디렉터리에 즉시 노출', g5.members.some((m) => m.path === j.wikiPath && m.name === '위키신입'))
 await throws('같은 학번 재신청', () => api.recruitApply({ ...A, username: 'wikinew9' }), 409); await throws('같은 아이디', () => api.recruitApply({ ...A, studentNo: '60260009' }), 409)
 const j2 = await api.recruitApply({ ...A, studentNo: '60267777', username: 'wikinew2' }); ok('동명이인은 학번 뒤 4자리로 구분', j2.wikiPath === `members/${G.genId(R.gen)}/위키신입(7777)`)
-await api.logout(); await api.login('wikinew1', 'abcd1234'); ok('신청서의 아이디/비밀번호로 로그인', session.get().role === 'member'); ok('가입 즉시 LMS 이용', (await api.studies()).length > 0)
+await api.logout(); await api.login('wikinew1', 'abcd1234'); ok('신청서의 아이디/비밀번호로 로그인', session.get().role === 'member'); ok('가입 즉시 LMS 이용(신입은 참여 스터디만 → 0건)', (await api.studies()).length === 0)
 await api.updateProfile({ dept: '정보보호학과' }); ok('가입한 사람은 /me 에서 프로필 수정', session.get().dept === '정보보호학과')
 await api.wikiSave({ path: j.wikiPath, title: '위키신입', body: '## 개요\n\n수정함' }); ok('본인도 위키 문서 편집 가능(부원)', (await api.wikiGet(j.wikiPath)).body.includes('수정함'))
 
